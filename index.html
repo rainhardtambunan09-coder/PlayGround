@@ -1,0 +1,361 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+  <meta name="theme-color" content="#060d12" />
+  <meta name="description" content="Hiruko — a first-person Japanese folk horror set in the drowned village of Kurose. Gather seven seals, evade the leech child, and ring the bell before dawn." />
+  <title>Hiruko — 蛭子 · A Folk Horror Tale</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='12' fill='%23070f14'/%3E%3Ccircle cx='32' cy='32' r='22' fill='none' stroke='%23c83724' stroke-width='4'/%3E%3Ctext x='32' y='42' text-anchor='middle' font-size='30' fill='%23e9dfc8' font-family='serif'%3E蛭%3C/text%3E%3C/svg%3E" />
+  <link rel="preload" href="./assets/fonts/cinzel-latin.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./assets/fonts/cormorant-garamond-400-normal.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="./assets/fonts/yuji-syuku-jp.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="stylesheet" href="./assets/fonts/fonts.css" />
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "./assets/vendor/three.module.js",
+      "three/addons/": "./assets/vendor/addons/"
+    }
+  }
+  </script>
+</head>
+<body data-state="loading">
+  <div id="app">
+    <canvas id="scene" aria-label="Hiruko — Kurose village at night"></canvas>
+
+    <!-- In-game darkness / damage overlays -->
+    <div id="fx-dread" class="fx-layer" aria-hidden="true"></div>
+    <div id="fx-blood" class="fx-layer" aria-hidden="true"></div>
+    <div id="fx-flash" class="fx-layer" aria-hidden="true"></div>
+    <div id="look-zone" aria-hidden="true"></div>
+
+    <!-- Loading -->
+    <section id="screen-loading" class="screen loading-screen" aria-label="Loading">
+      <div class="loading-inner">
+        <div class="loading-kanji">蛭子</div>
+        <div class="loading-title">HIRUKO</div>
+        <div class="loading-rule"><span></span></div>
+        <div class="loading-bar"><span id="loading-fill"></span></div>
+        <div class="loading-status" id="loading-status">Raising the moon over Kurose…</div>
+      </div>
+    </section>
+
+    <!-- Title -->
+    <section id="screen-title" class="screen title-screen" aria-label="Main menu">
+      <div class="title-shade" aria-hidden="true"></div>
+      <header class="title-top">
+        <span class="eyebrow">A folk horror tale · 黒瀬村</span>
+        <span class="title-top-right">After the harvest · 3:17 AM</span>
+      </header>
+      <div class="title-content">
+        <div class="title-stamp" aria-hidden="true">
+          <span class="stamp-kanji">蛭子</span>
+          <span class="stamp-seal">封</span>
+        </div>
+        <p class="title-kicker">Kurose Village, on the Sea of Japan</p>
+        <h1 class="title-logo" aria-label="Hiruko">hiruko</h1>
+        <p class="title-sub">The sea gave him back. The village buried him wrong.</p>
+        <p class="title-blurb">
+          Seven paper seals keep the leech child bound beneath the drowned village.
+          Tonight the ropes have frayed, the lanterns are lit for no one, and the tide is coming in.
+        </p>
+        <nav class="title-menu" aria-label="Main menu">
+          <button id="btn-start" class="btn btn-primary" type="button">
+            <span class="btn-label">Start</span>
+            <span class="btn-glyph" aria-hidden="true">⛩</span>
+          </button>
+          <button id="btn-howto" class="btn btn-ghost" type="button">How to Play</button>
+          <button id="btn-settings-title" class="btn btn-ghost" type="button">Settings</button>
+        </nav>
+      </div>
+      <footer class="title-foot">
+        <span class="title-foot-item"><span class="dot"></span> Headphones recommended</span>
+        <span class="title-foot-item">Mouse &amp; keyboard · Touch supported</span>
+        <span class="title-foot-item title-foot-dim">Seven seals · One night</span>
+      </footer>
+    </section>
+
+    <!-- Gameplay HUD -->
+    <section id="hud" class="hud" aria-label="Gameplay interface">
+      <div class="hud-top">
+        <div class="objective-card">
+          <span class="objective-label" id="objective-label">The Seven Seals</span>
+          <strong class="objective-title" id="objective-title">Recover the seven seals</strong>
+          <p class="objective-hint" id="objective-hint">Listen for the paper bells. The first seal waits in the village square.</p>
+        </div>
+
+        <div class="compass" aria-hidden="true">
+          <div class="compass-window">
+            <div class="compass-strip" id="compass-strip"></div>
+          </div>
+          <span class="compass-center"></span>
+          <div class="compass-marker" id="compass-marker"><span id="compass-marker-kanji">封</span></div>
+          <div class="compass-distance" id="compass-distance">—</div>
+          <div class="threat" id="threat"><span class="threat-dot"></span><span id="threat-text">It is watching</span></div>
+        </div>
+
+        <div class="seal-tracker" aria-label="Seals collected">
+          <div class="seal-tracker-head">
+            <span class="seal-tracker-label">七封</span>
+            <span class="seal-tracker-count" id="seal-count">0 / 7</span>
+          </div>
+          <div class="seal-slots" id="seal-slots"></div>
+        </div>
+      </div>
+
+      <div class="hud-center">
+        <div class="reticle" id="reticle" aria-hidden="true"></div>
+        <div class="prompt" id="prompt" hidden>
+          <span class="prompt-key" id="prompt-key">E</span>
+          <span class="prompt-body">
+            <span class="prompt-text" id="prompt-text">Take the seal</span>
+            <span class="prompt-sub" id="prompt-sub"></span>
+          </span>
+        </div>
+      </div>
+
+      <div class="hud-bottom">
+        <div class="vitals">
+          <div class="vital-row">
+            <span class="vital-label">Breath</span>
+            <div class="meter"><span id="stamina-fill"></span></div>
+          </div>
+          <div class="ward-chip" id="ward-chip">
+            <span class="ward-key">F</span>
+            <span class="ward-name">Ward</span>
+            <span class="ward-count" id="ward-count">× 1</span>
+          </div>
+        </div>
+
+        <div class="hint-bar" id="hint-bar">
+          <span><kbd>WASD</kbd> Move</span>
+          <span><kbd>Mouse</kbd> Look</span>
+          <span><kbd>Shift</kbd> Sprint</span>
+          <span><kbd>C</kbd> Crouch</span>
+          <span><kbd>E</kbd> Interact</span>
+          <span><kbd>F</kbd> Ward</span>
+          <span><kbd>Tab</kbd> Journal</span>
+          <span><kbd>Esc</kbd> Pause</span>
+        </div>
+
+        <div class="hud-buttons">
+          <button id="btn-journal" class="icon-btn" type="button" aria-label="Open journal" title="Journal (Tab)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16.5H6.5A2.5 2.5 0 0 0 4 22z"/><path d="M4 5.5V22"/><path d="M8.5 7.5h7M8.5 11h7M8.5 14.5h4"/></svg>
+            <span>Journal</span>
+          </button>
+          <button id="btn-pause" class="icon-btn" type="button" aria-label="Pause" title="Pause (Esc)">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M8.5 5v14M15.5 5v14"/></svg>
+            <span>Pause</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="location-card" id="location-card" hidden>
+        <span class="location-kanji">黒瀬村</span>
+        <span class="location-row"><span class="location-line"></span><span>KUROSE VILLAGE</span><span class="location-line"></span></span>
+        <span class="location-sub">3:17 AM · After the harvest rain</span>
+      </div>
+
+      <div class="toast" id="toast" hidden role="status" aria-live="polite">
+        <div class="toast-kanji" id="toast-kanji">封</div>
+        <div class="toast-body">
+          <span class="toast-label" id="toast-label">Seal of the Offering</span>
+          <strong class="toast-title" id="toast-title">Offering at the Well</strong>
+          <p class="toast-lore" id="toast-lore"></p>
+        </div>
+      </div>
+
+      <div class="cinema-bar cinema-top" aria-hidden="true"></div>
+      <div class="cinema-bar cinema-bottom" aria-hidden="true"></div>
+      <div class="ending-caption" id="ending-caption" aria-live="polite"></div>
+    </section>
+
+    <!-- Touch controls -->
+    <div id="touch-ui" class="touch-ui" aria-hidden="true">
+      <div id="joystick" class="joystick">
+        <div class="joystick-ring"></div>
+        <div id="joystick-knob" class="joystick-knob"></div>
+      </div>
+      <div class="touch-actions">
+        <button id="t-crouch" class="touch-btn touch-small" type="button">Crouch</button>
+        <button id="t-sprint" class="touch-btn touch-small" type="button">Sprint</button>
+        <button id="t-ward" class="touch-btn touch-small" type="button">Ward <span id="t-ward-count">1</span></button>
+        <button id="t-interact" class="touch-btn touch-main" type="button" aria-label="Interact">E</button>
+      </div>
+    </div>
+
+    <!-- Modals (journal, pause, settings, how to play) -->
+    <div id="modal-layer" class="modal-layer" hidden>
+      <div class="modal-backdrop" id="modal-backdrop"></div>
+
+      <section id="modal-journal" class="modal journal-modal" role="dialog" aria-modal="true" aria-labelledby="journal-heading" hidden>
+        <header class="modal-head">
+          <div>
+            <span class="modal-kicker">七つの封 · The Seven Seals</span>
+            <h2 id="journal-heading">Field Journal</h2>
+          </div>
+          <button class="modal-close" type="button" data-close-modal aria-label="Close journal">×</button>
+        </header>
+        <div class="journal-list" id="journal-list"></div>
+        <footer class="modal-foot">
+          <span id="journal-footnote">Recovered seals reveal the words written beneath them.</span>
+          <span class="modal-hint"><kbd>Tab</kbd> or <kbd>Esc</kbd> to close</span>
+        </footer>
+      </section>
+
+      <section id="modal-pause" class="modal pause-modal" role="dialog" aria-modal="true" aria-labelledby="pause-heading" hidden>
+        <header class="modal-head modal-head-center">
+          <span class="modal-kicker">一時停止</span>
+          <h2 id="pause-heading">The rain waits.</h2>
+          <p class="modal-lede" id="pause-lede">Kurose holds its breath.</p>
+        </header>
+        <nav class="pause-menu" aria-label="Pause menu">
+          <button id="btn-resume" class="btn btn-primary" type="button">Resume</button>
+          <button id="btn-pause-journal" class="btn btn-ghost" type="button">Journal</button>
+          <button id="btn-settings-pause" class="btn btn-ghost" type="button">Settings</button>
+          <button id="btn-restart" class="btn btn-ghost" type="button">Restart the Night</button>
+          <button id="btn-title" class="btn btn-ghost btn-danger" type="button">Return to Title</button>
+        </nav>
+      </section>
+
+      <section id="modal-settings" class="modal settings-modal" role="dialog" aria-modal="true" aria-labelledby="settings-heading" hidden>
+        <header class="modal-head">
+          <div>
+            <span class="modal-kicker">設定</span>
+            <h2 id="settings-heading">Settings</h2>
+          </div>
+          <button class="modal-close" type="button" data-close-modal aria-label="Close settings">×</button>
+        </header>
+        <div class="settings-grid">
+          <label class="setting-row" for="set-master">
+            <span class="setting-name">Master volume</span>
+            <input id="set-master" type="range" min="0" max="100" step="1" value="90" />
+            <output id="out-master">90</output>
+          </label>
+          <label class="setting-row" for="set-ambience">
+            <span class="setting-name">Ambience &amp; weather</span>
+            <input id="set-ambience" type="range" min="0" max="100" step="1" value="85" />
+            <output id="out-ambience">85</output>
+          </label>
+          <label class="setting-row" for="set-effects">
+            <span class="setting-name">Footsteps &amp; effects</span>
+            <input id="set-effects" type="range" min="0" max="100" step="1" value="95" />
+            <output id="out-effects">95</output>
+          </label>
+          <label class="setting-row" for="set-sensitivity">
+            <span class="setting-name">Look sensitivity</span>
+            <input id="set-sensitivity" type="range" min="30" max="220" step="5" value="100" />
+            <output id="out-sensitivity">1.0×</output>
+          </label>
+          <label class="setting-row" for="set-grain">
+            <span class="setting-name">Film grain &amp; vignette</span>
+            <input id="set-grain" type="range" min="0" max="100" step="1" value="60" />
+            <output id="out-grain">60</output>
+          </label>
+          <label class="setting-row setting-select" for="set-quality">
+            <span class="setting-name">Graphics quality</span>
+            <select id="set-quality">
+              <option value="low">Low — no bloom, softer shadows</option>
+              <option value="medium" selected>Medium — cinematic bloom</option>
+              <option value="high">High — full bloom &amp; sharp shadows</option>
+            </select>
+          </label>
+          <label class="setting-row setting-check" for="set-invert">
+            <span class="setting-name">Invert vertical look</span>
+            <input id="set-invert" type="checkbox" />
+            <span class="check-ui" aria-hidden="true"></span>
+          </label>
+        </div>
+        <footer class="modal-foot">
+          <span class="modal-hint setting-note">Changes apply immediately and are saved on this device.</span>
+          <button class="btn btn-primary btn-small" type="button" data-close-modal>Done</button>
+        </footer>
+      </section>
+
+      <section id="modal-howto" class="modal howto-modal" role="dialog" aria-modal="true" aria-labelledby="howto-heading" hidden>
+        <header class="modal-head">
+          <div>
+            <span class="modal-kicker">遊び方</span>
+            <h2 id="howto-heading">How to Play</h2>
+          </div>
+          <button class="modal-close" type="button" data-close-modal aria-label="Close how to play">×</button>
+        </header>
+        <div class="howto-body">
+          <div class="howto-col">
+            <h3>The Rite</h3>
+            <p>Seven paper <em>ofuda</em> seals are hidden across Kurose. Find each seal and take it with <kbd>E</kbd>. Every seal you claim wakes something older in the village.</p>
+            <p>When all seven seals are in your hand, run to <strong>Nagi Shrine</strong> at the northern cliff’s edge and ring the great bronze bell. Hold your nerve until dawn.</p>
+            <div class="howto-lore">
+              <span class="stamp-seal small">封</span>
+              <p>Each seal restores one <strong>Ward</strong>. Press <kbd>F</kbd> to burn a ward in a burst of salt-light: it blinds Hiruko and buys you nine seconds.</p>
+            </div>
+          </div>
+          <div class="howto-col">
+            <h3>Survival</h3>
+            <ul class="howto-list">
+              <li><strong>Listen.</strong> Footsteps change with mud, stone, timber, gravel, grass and water.</li>
+              <li><strong>Hide your breath.</strong> Crouch with <kbd>C</kbd> and keep still to break its pursuit. Sprinting drains Breath and draws it from farther away.</li>
+              <li><strong>Watch the compass.</strong> The amber seal marks the nearest unrecovered ofuda; when all seven are found, it points to the shrine bell.</li>
+              <li><strong>Do not let it touch you.</strong> If Hiruko catches you, the night begins again at the last seal you took.</li>
+            </ul>
+          </div>
+          <div class="howto-controls">
+            <div class="control-chip"><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Move</span></div>
+            <div class="control-chip"><kbd>Mouse</kbd><span>Look</span></div>
+            <div class="control-chip"><kbd>Shift</kbd><span>Sprint</span></div>
+            <div class="control-chip"><kbd>C</kbd><span>Crouch</span></div>
+            <div class="control-chip"><kbd>E</kbd><span>Interact</span></div>
+            <div class="control-chip"><kbd>F</kbd><span>Ward</span></div>
+            <div class="control-chip"><kbd>Tab</kbd><span>Journal</span></div>
+            <div class="control-chip"><kbd>Esc</kbd><span>Pause</span></div>
+            <div class="control-chip control-chip-touch"><span class="touch-pill">Touch</span><span>Left stick moves, drag right to look, action buttons sit bottom-right</span></div>
+          </div>
+        </div>
+        <footer class="modal-foot">
+          <span class="modal-hint">The village is small. It is enough.</span>
+          <button class="btn btn-primary btn-small" type="button" data-close-modal>Understood</button>
+        </footer>
+      </section>
+    </div>
+
+    <!-- Death -->
+    <section id="screen-death" class="screen end-screen death-screen" aria-label="You were caught" hidden>
+      <div class="end-wrap">
+        <div class="end-kanji">蛭子</div>
+        <span class="end-kicker">Taken by the tide</span>
+        <h2 class="end-title">It has found you.</h2>
+        <p class="end-text" id="death-text">The last thing you see is a small, pale face, smiling without a mouth.</p>
+        <div class="end-stats" id="death-stats"></div>
+        <div class="end-actions">
+          <button id="btn-retry" class="btn btn-primary" type="button">Wake Again</button>
+          <button id="btn-death-title" class="btn btn-ghost" type="button">Return to Title</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Victory -->
+    <section id="screen-victory" class="screen end-screen victory-screen" aria-label="Victory" hidden>
+      <div class="end-wrap">
+        <div class="end-kanji gold">夜明け</div>
+        <span class="end-kicker">The seven seals hold</span>
+        <h2 class="end-title">The Dawn Returns</h2>
+        <p class="end-text">The bell’s last note rolls out over the water. For the first time in seventy years, the sun comes up over Kurose — and nothing stirs beneath the tide.</p>
+        <div class="end-stats" id="victory-stats"></div>
+        <div class="end-actions">
+          <button id="btn-again" class="btn btn-primary" type="button">Play Again</button>
+          <button id="btn-victory-title" class="btn btn-ghost" type="button">Return to Title</button>
+        </div>
+      </div>
+    </section>
+
+    <div id="fade" class="fade-layer" aria-hidden="true"></div>
+    <div id="rotate-hint" class="rotate-hint" aria-hidden="true">Rotate your device for a wider view of Kurose</div>
+    <div id="fatal-error" class="fatal-error" hidden></div>
+  </div>
+
+  <script type="module" src="./src/main.js"></script>
+  <noscript><div class="noscript">Hiruko requires JavaScript and WebGL to run.</div></noscript>
+</body>
+</html>
