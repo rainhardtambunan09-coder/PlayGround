@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#05070b" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='10' fill='%23070a10'/%3E%3Ctext x='32' y='46' font-size='40' text-anchor='middle' fill='%23d9c7a3' font-family='serif'%3E蛭%3C/text%3E%3C/svg%3E" />
+    <meta name="description" content="HIRUKO — a first-person Japanese folk-horror experience set in the condemned Shirasagi-sō apartment block in Kobe." />
+    <title>HIRUKO — Shirasagi-sō</title>
+    <script type="module" crossorigin src="./assets/index-lZYU1TkF.js"></script>
+    <link rel="modulepreload" crossorigin href="./assets/three-CrpkcqQP.js">
+    <link rel="stylesheet" crossorigin href="./assets/index-S4sqDyYK.css">
+  </head>
+  <body>
+    <div id="game">
+      <canvas id="scene" aria-label="HIRUKO game view"></canvas>
+
+      <!-- screen-space atmosphere -->
+      <div id="fx-vignette" aria-hidden="true"></div>
+      <div id="fx-grain" aria-hidden="true"></div>
+      <div id="fx-danger" aria-hidden="true"></div>
+      <div id="fx-blackout" aria-hidden="true"></div>
+      <div id="fx-white" aria-hidden="true"></div>
+
+      <!-- HUD -->
+      <div id="hud" class="hidden" aria-live="off">
+        <div id="objective">
+          <span id="objective-chapter">Prologue</span>
+          <p id="objective-text">Enter Shirasagi-sō.</p>
+          <div id="inventory">
+            <span class="inv-item" data-item="salt"><i></i>Salt</span>
+            <span class="inv-item" data-item="cassette"><i></i>Tape</span>
+            <span class="inv-item" data-item="doll"><i></i>Doll</span>
+          </div>
+        </div>
+
+        <div id="flash-hud">
+          <div class="flash-icon" id="flash-icon">
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+              <path d="M9 2h6v3.2l-1.4 2.2v1.2l2.2 3v10.2a.2.2 0 0 1-.2.2H8.4a.2.2 0 0 1-.2-.2V11.6l2.2-3V7.4L9 5.2V2zm1 2v.7l1.4 2.2v1.8L9.2 11.7v9.1h5.6v-9.1l-2.2-3V6.9L14 4.7V4h-4z" fill="currentColor"/>
+            </svg>
+          </div>
+          <div class="flash-meta">
+            <span id="flash-label">FLASHLIGHT</span>
+            <div class="flash-bar"><span id="flash-bar-fill"></span></div>
+          </div>
+          <kbd id="flash-key">F</kbd>
+        </div>
+
+        <div id="crosshair" aria-hidden="true"></div>
+        <div id="prompt" class="hidden"><kbd id="prompt-key">E</kbd><span id="prompt-text"></span></div>
+
+        <div id="subtitle" class="hidden" role="status" aria-live="polite">
+          <div id="subtitle-who"></div>
+          <div id="subtitle-text"></div>
+          <div id="subtitle-sub"></div>
+        </div>
+
+        <div id="toast" class="hidden"></div>
+      </div>
+
+      <div id="chapter-card" class="hidden" aria-hidden="true">
+        <span id="chapter-num">I</span>
+        <h2 id="chapter-title"></h2>
+      </div>
+
+      <!-- Title screen -->
+      <section id="title-screen">
+        <div class="title-shade"></div>
+        <div class="title-inner">
+          <div class="title-kicker">SHIRASAGI-SŌ · KOBE · 3:33 AM</div>
+          <div class="title-row">
+            <div class="title-jp" aria-hidden="true"><span>蛭</span><span>子</span></div>
+            <div class="title-main">
+              <h1>HIRUKO</h1>
+              <p class="title-sub">She is still counting.</p>
+            </div>
+          </div>
+          <p class="title-blurb">
+            Three nights ago, your sister Yui walked into the condemned Shirasagi-sō apartment block to
+            investigate a rumour. She never walked out. The rain hasn't stopped since.
+          </p>
+          <div class="title-actions">
+            <button id="start-btn" type="button">Start Game</button>
+            <button id="sound-btn" type="button" class="ghost-btn" aria-pressed="true">Sound: On</button>
+          </div>
+          <div class="title-controls">
+            <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span>
+            <span><kbd>Shift</kbd> Run</span>
+            <span><kbd>Mouse</kbd> Look</span>
+            <span><kbd>F</kbd> Flashlight</span>
+            <span><kbd>E</kbd> Interact</span>
+            <span><kbd>Esc</kbd> Pause</span>
+          </div>
+          <p class="title-note">Headphones recommended. Contains flashing lights, sudden sounds and horror themes.</p>
+        </div>
+        <div class="title-credit">A short procedural folk-horror · built with Three.js &amp; Web Audio</div>
+      </section>
+
+      <!-- Loading / boot veil -->
+      <div id="loading">
+        <div class="loading-inner">
+          <div class="loading-mark">蛭子</div>
+          <div class="loading-text">Opening the doors of Shirasagi-sō…</div>
+          <div class="loading-bar"><span></span></div>
+        </div>
+      </div>
+
+      <!-- Pause -->
+      <section id="pause-screen" class="overlay hidden">
+        <div class="panel">
+          <div class="panel-kicker">PAUSED</div>
+          <h2>Shirasagi-sō</h2>
+          <div class="pause-controls">
+            <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</div>
+            <div><kbd>Shift</kbd> Run</div>
+            <div><kbd>F</kbd> Flashlight</div>
+            <div><kbd>E</kbd> Interact / advance dialogue</div>
+            <div><kbd>Esc</kbd> Resume</div>
+          </div>
+          <button id="resume-btn" type="button" class="solid-btn">Resume</button>
+          <button id="restart-btn" type="button" class="ghost-btn">Restart from the gate</button>
+        </div>
+      </section>
+
+      <!-- Document / note reader -->
+      <section id="doc-screen" class="overlay hidden">
+        <div class="doc-paper">
+          <div class="doc-kicker" id="doc-kicker">FOUND DOCUMENT</div>
+          <h2 id="doc-title">Yui's Journal</h2>
+          <div id="doc-body"></div>
+          <button id="doc-close" type="button" class="solid-btn">Close <kbd>E</kbd></button>
+        </div>
+      </section>
+
+      <!-- Ending -->
+      <section id="end-screen" class="overlay hidden">
+        <div class="end-inner">
+          <div class="end-kicker">4:12 AM</div>
+          <h2 id="end-title">Hiruko</h2>
+          <p id="end-text"></p>
+          <div id="end-stats"></div>
+          <button id="again-btn" type="button" class="solid-btn">Return to the Rain</button>
+          <p class="end-credit">Thank you for playing HIRUKO.</p>
+        </div>
+      </section>
+
+      <!-- Jumpscare face -->
+      <div id="jumpscare" aria-hidden="true">
+        <canvas id="scare-canvas"></canvas>
+      </div>
+
+      <!-- Touch controls -->
+      <div id="mobile-ui" class="hidden" aria-hidden="true">
+        <button id="btn-pause" type="button" aria-label="Pause">
+          <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><rect x="5" y="4" width="5" height="16" rx="1" fill="currentColor"/><rect x="14" y="4" width="5" height="16" rx="1" fill="currentColor"/></svg>
+        </button>
+        <div id="joystick"><div id="joystick-knob"></div></div>
+        <div id="touch-buttons">
+          <button id="btn-flash" type="button" aria-label="Toggle flashlight">
+            <svg viewBox="0 0 24 24" width="22" height="22"><path d="M9 2h6v3.2l-1.4 2.2v1.2l2.2 3v10.2a.2.2 0 0 1-.2.2H8.4a.2.2 0 0 1-.2-.2V11.6l2.2-3V7.4L9 5.2V2zm1 2v.7l1.4 2.2v1.8L9.2 11.7v9.1h5.6v-9.1l-2.2-3V6.9L14 4.7V4h-4z" fill="currentColor"/></svg>
+          </button>
+          <button id="btn-run" type="button" aria-label="Run">RUN</button>
+          <button id="btn-interact" type="button" aria-label="Interact">USE</button>
+        </div>
+      </div>
+
+      <div id="fatal" class="hidden"></div>
+    </div>
+  </body>
+</html>
