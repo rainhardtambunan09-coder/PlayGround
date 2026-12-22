@@ -128,7 +128,10 @@ let endingFromQuat = new THREE.Quaternion();
 let endingToPos = new THREE.Vector3();
 let endingToQuat = new THREE.Quaternion();
 let endingLookAt = new THREE.Vector3();
-const dummyObj = new THREE.Object3D();
+const endingAimMat = new THREE.Matrix4();
+const endingAimQuat = new THREE.Quaternion();
+const endingLookTmp = new THREE.Vector3();
+const endingUp = new THREE.Vector3(0, 1, 0);
 const tmpV = new THREE.Vector3();
 
 // Modal management
@@ -419,7 +422,8 @@ function resetPlayerToSpawn() {
   player.yaw = WORLD.spawn.yaw;
   player.pitch = WORLD.spawn.pitch;
   player.vx = 0; player.vz = 0;
-  player.stepDist = 0; player.bob = 0; player.kick = 0; player.eyeOff = 0;
+  player.stepDist = 0; player.bob = 0; player.kick = 0; player.eyeOff = WORLD.eyeHeight;
+  player.y = walkYAt(player.x, player.z); player.yT = player.y;
   player.crouched = false; player.sprinting = false; player.exhausted = false;
   player.stamina = 1; player.staminaDelay = 0; player.moving = false;
   updateCrouchButton();
@@ -1236,16 +1240,14 @@ function ringBell() {
   endingFromQuat.copy(camera.quaternion);
 
   const baseY = SHRINE.padY;
-  // Camera settles at the eastern shoulder of the shrine, framing the bell, honden and the rising child.
-  endingToPos.set(-16.4, baseY + 3.35, -22.3);
-  endingLookAt.set(-21.35, baseY + 2.15, -25.85);
-  dummyObj.position.copy(endingToPos);
-  dummyObj.up.set(0, 1, 0);
-  dummyObj.lookAt(endingLookAt);
-  endingToQuat.copy(dummyObj.quaternion);
+  // Camera settles on the shrine approach, looking under the torii to the bell.
+  endingToPos.set(-24.2, baseY + 2.7, -16.6);
+  endingLookAt.set(-21.3, baseY + 1.6, -26.2);
+  endingAimMat.lookAt(endingToPos, endingLookAt, endingUp);
+  endingToQuat.setFromRotationMatrix(endingAimMat);
 
   // The leech child rises before the shrine steps and dissolves in the dawn.
-  creature.beginDissolve(-21.45, -23.75, endingToPos.x, endingToPos.z);
+  creature.beginDissolve(-22.3, -24.4, endingToPos.x, endingToPos.z);
   setCaption('');
   flashFx = 0.7;
 }
@@ -1282,10 +1284,10 @@ function updateEnding(dt) {
   camera.position.lerpVectors(endingFromPos, endingToPos, k);
   camera.position.x += Math.sin(t * 0.16) * 0.22 * k;
   camera.position.y += Math.sin(t * 0.21 + 0.6) * 0.1 * k;
-  dummyObj.position.copy(camera.position);
-  dummyObj.up.set(0, 1, 0);
-  dummyObj.lookAt(endingLookAt.x, endingLookAt.y + Math.sin(t * 0.13) * 0.14, endingLookAt.z);
-  camera.quaternion.copy(endingFromQuat).slerp(dummyObj.quaternion, smoothstep(0, 2.4, t));
+  endingLookTmp.set(endingLookAt.x, endingLookAt.y + Math.sin(t * 0.13) * 0.14, endingLookAt.z);
+  endingAimMat.lookAt(camera.position, endingLookTmp, endingUp);
+  endingAimQuat.setFromRotationMatrix(endingAimMat);
+  camera.quaternion.copy(endingFromQuat).slerp(endingAimQuat, smoothstep(0, 2.4, t));
   camera.fov = damp(camera.fov, 50, 1.6, dt);
   camera.updateProjectionMatrix();
 
@@ -1407,7 +1409,7 @@ function wakeAgain() {
   player.x = cp.x; player.z = cp.z;
   player.yaw = cp.yaw; player.pitch = -0.03;
   player.vx = 0; player.vz = 0;
-  player.stepDist = 0; player.kick = 0; player.bob = 0;
+  player.stepDist = 0; player.kick = 0; player.bob = 0; player.eyeOff = WORLD.eyeHeight;
   player.crouched = false; player.exhausted = false; player.sprinting = false;
   player.stamina = 1; player.staminaDelay = 0;
   // Each recovered seal keeps one ward in your hand on waking.
@@ -1672,10 +1674,8 @@ function updatePlaying(dt) {
   if (stepUiT > 0.5) {
     stepUiT = 0;
     if (collected.size > 0 && collected.size < 7) {
-      const prev = objectiveSig;
       objectiveSig = -1;
       updateObjective();
-      objectiveSig = collected.size;
     }
   }
 }

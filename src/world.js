@@ -817,7 +817,7 @@ export function createWorld(scene, renderer, gfx, audio) {
     sky.uniforms.uDawn.value = dawn;
     sea.uniforms.uDawn.value = dawn;
     sky.uniforms.uCloudCover.value = lerp(0.02, 0.12, dawn);
-    rain.uniforms.uOpacity.value = lerp(0.42, 0.12, dawn);
+    rain.uniforms.uOpacity.value = lerp(0.42, 0.035, dawn);
     hemi.color.copy(hemiNightSky).lerp(hemiDawnSky, dawn * 0.85);
     hemi.groundColor.copy(hemiNightGround).lerp(hemiDawnGround, dawn * 0.85);
     hemi.intensity = lerp(0.78, 1.05, dawn);
