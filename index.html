@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+  <meta name="theme-color" content="#080a09" />
+  <title>HIRUKO — The Hollow Shrine</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;500;600;700&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <main id="game-shell">
+    <div id="game-view" aria-label="First person horror game"></div>
+    <div class="film-grain"></div>
+    <div class="vignette"></div>
+    <div class="scanline"></div>
+
+    <section id="title-screen" class="screen active">
+      <div class="title-noise"></div>
+      <div class="title-content">
+        <div class="eyebrow"><span></span> A FOLK HORROR EXPERIENCE <span></span></div>
+        <h1>HIRUKO</h1>
+        <div class="title-jp">蛭子 — THE HOLLOW SHRINE</div>
+        <div class="title-rule"><i></i></div>
+        <p class="intro-copy">The mountain has been quiet for forty years.<br>Tonight, something answered your prayer.</p>
+        <button id="start-button" class="primary-button"><span>ENTER THE SHRINE</span><b>↗</b></button>
+        <div class="title-foot">HEADPHONES RECOMMENDED <span>·</span> BEST PLAYED IN THE DARK</div>
+      </div>
+      <div class="title-index">FIELD RECORDING / 04:17 AM</div>
+      <div class="title-side">MOUNT KURONAMI — 1987</div>
+    </section>
+
+    <section id="pause-screen" class="screen">
+      <div class="modal-card"><div class="eyebrow">THE SHRINE IS LISTENING</div><h2>PAUSED</h2><p>Take a breath. It can hear you.</p><button id="resume-button" class="primary-button"><span>RETURN TO THE DARK</span><b>↗</b></button><div class="pause-hint">ESC TO RESUME</div></div>
+    </section>
+
+    <section id="end-screen" class="screen">
+      <div class="modal-card"><div id="end-eyebrow" class="eyebrow">FIELD RECORDING ENDED</div><h2 id="end-title">THE SHRINE REMEMBERS</h2><p id="end-copy">The mountain keeps what it is given.</p><button id="restart-button" class="primary-button"><span>BEGIN AGAIN</span><b>↗</b></button></div>
+    </section>
+
+    <div id="hud" class="hud hidden">
+      <div class="hud-top">
+        <div class="location"><span class="record-dot"></span><div><strong>MT. KURONAMI</strong><small>ABANDONED SHRINE · NIGHT 01</small></div></div>
+        <div class="relic-counter"><span class="relic-icon">✳</span><span id="relic-count">0</span><small> / 3</small><label>WARDING CHARMS</label></div>
+      </div>
+      <div class="objective"><span class="objective-mark">✦</span><span id="objective-text">Find the three warding charms</span></div>
+      <div class="crosshair"><i></i><i></i><i></i><i></i></div>
+      <div id="prompt" class="prompt"><span class="keycap">E</span><span id="prompt-text">Collect warding charm</span></div>
+      <div id="whisper" class="whisper"></div>
+      <div class="hud-bottom">
+        <div class="battery"><div class="battery-label">FLASHLIGHT <span id="battery-percent">100%</span></div><div class="battery-track"><i id="battery-level"></i></div></div>
+        <div class="controls-hint"><span>W A S D</span> MOVE <i></i><span>SHIFT</span> RUN <i></i><span>F</span> LIGHT <i></i><span>E</span> INTERACT</div>
+      </div>
+      <div class="danger-vignette"></div>
+    </div>
+
+    <div id="touch-controls" class="touch-controls hidden">
+      <div class="move-pad"><div class="pad-ring"><div id="stick" class="stick"></div></div><small>MOVE</small></div>
+      <button id="touch-light" aria-label="Toggle flashlight">☼</button>
+      <button id="touch-run" aria-label="Run">RUN</button>
+      <button id="touch-use" aria-label="Interact">USE</button>
+    </div>
+    <div id="audio-toast" class="audio-toast hidden">Click anywhere to enable sound</div>
+  </main>
+  <script type="module" src="game.js"></script>
+</body>
+</html>
