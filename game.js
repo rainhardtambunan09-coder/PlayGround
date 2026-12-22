@@ -115,7 +115,7 @@ const flashlight=new THREE.SpotLight(0xd9dfd2,115,29,Math.PI/7,.42,1.15);flashli
 
 const title=document.querySelector('#title-screen'), pauseScreen=document.querySelector('#pause-screen'), endScreen=document.querySelector('#end-screen'), hud=document.querySelector('#hud');
 const prompt=document.querySelector('#prompt'), promptText=document.querySelector('#prompt-text'), countEl=document.querySelector('#relic-count'), objective=document.querySelector('#objective-text');
-let state='title', collected=0, battery=100, lightOn=true, yaw=0,pitch=0, audio=null, elapsed=0, stepClock=0, whisperClock=13, enemyDazed=0, enemyTime=0, lastTime=performance.now();
+let state='title', collected=0, battery=100, lightOn=true, yaw=0,pitch=0, audio=null, elapsed=0, stepClock=0, whisperClock=13, enemyDazed=0, enemyTime=0, lastTime=performance.now(), wasPointerLocked=false;
 const keys={};let joystick={x:0,y:0}, touchRunning=false;
 function updateCameraRotation(){camera.rotation.order='YXZ';camera.rotation.y=yaw;camera.rotation.x=pitch;}
 updateCameraRotation();
@@ -140,9 +140,10 @@ function pauseGame(){if(state!=='playing')return;state='paused';pauseScreen.clas
 function resumeGame(){if(state!=='paused')return;state='playing';pauseScreen.classList.remove('active');if(innerWidth>700)renderer.domElement.requestPointerLock();initAudio();}
 function finish(won){state='ended';if(document.pointerLockElement)document.exitPointerLock();hud.classList.add('hidden');endScreen.classList.add('active');document.querySelector('#end-eyebrow').textContent=won?'THE MOUNTAIN RELEASES YOU':'FIELD RECORDING ENDED';document.querySelector('#end-title').textContent=won?'DAWN FINDS YOU':'THE SHRINE REMEMBERS';document.querySelector('#end-copy').textContent=won?'You carry the last charm beyond the torii. Behind you, the mountain goes quiet.':'A pale hand closes around the light. The recording ends in static.';}
 document.querySelector('#start-button').addEventListener('click',startGame);document.querySelector('#resume-button').addEventListener('click',resumeGame);document.querySelector('#restart-button').addEventListener('click',startGame);
-document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&state==='playing'&&innerWidth>700)pauseGame();});
+document.addEventListener('pointerlockchange',()=>{if(!document.pointerLockElement&&state==='playing'&&innerWidth>700&&wasPointerLocked){wasPointerLocked=false;pauseGame();}else if(document.pointerLockElement){wasPointerLocked=true;}});
 document.addEventListener('mousemove',e=>{if(state!=='playing'||!document.pointerLockElement)return;yaw-=e.movementX*.0022;pitch=Math.max(-1.35,Math.min(1.35,pitch-e.movementY*.0022));updateCameraRotation();});
 document.addEventListener('keydown',e=>{keys[e.code]=true;if(['Space','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code))e.preventDefault();if(e.code==='Escape'&&state==='playing')pauseGame();if(e.code==='KeyF'&&state==='playing')toggleLight();if((e.code==='KeyE'||e.code==='Enter')&&state==='playing')interact();});document.addEventListener('keyup',e=>keys[e.code]=false);
+window.addEventListener('blur',()=>{for(const code in keys)keys[code]=false;joystick={x:0,y:0};touchRunning=false;resetStick();});
 function toggleLight(){if(battery<1)return;lightOn=!lightOn;flashlight.intensity=lightOn?115:0;soundTone(lightOn?620:310,.08,.035,'sine',lightOn?140:-120);}
 function interact(){let nearest=null,dist=2.25;for(const c of charms){if(c.collected)continue;const d=camera.position.distanceTo(c.position);if(d<dist){nearest=c;dist=d;}}if(!nearest)return;nearest.collected=true;nearest.group.visible=false;nearest.light.intensity=0;collected++;countEl.textContent=String(collected);soundTone(510,.25,.11,'sine',360);soundTone(760,.38,.055,'sine',-220);noiseBurst(.2,.05,1800);
  if(collected<3){const messages=['It remembers your name.','Do not look behind you.','The gate is hungry.'];showWhisper(messages[collected-1]);objective.textContent=`Find the remaining ${3-collected} warding charm${collected===2?'':'s'}`;}else{objective.textContent='Return to the entrance';showWhisper('Now run.');soundTone(88,.8,.12,'sawtooth',-40);}}
