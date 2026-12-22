@@ -103,13 +103,6 @@ export function createWorld(scene, T, opts = {}) {
   let stars = null
   let mobile = null
 
-  const ctx = {
-    group, scene, T, colliders, doors, flickers, npcState, glowPools, corridorLamps, tier,
-    addCollider, addBox, addPlane, addFloor, addCeiling, addCyl, addSphere, addTorus, addSprite,
-    addPool, addSpotGlow, boxGeo, planeMat, materials, createDoor, frontDoorRef: () => frontDoor,
-    state: { get indoorMix() { return indoorMix }, setBurst: (v) => (burst = Math.max(burst, v)) },
-  }
-
   /* ------------------------------------------------------------------ */
   /* Geometry helpers                                                    */
   /* ------------------------------------------------------------------ */
@@ -1396,7 +1389,7 @@ export function createWorld(scene, T, opts = {}) {
     const mika = buildMika()
     mika.position.set(-13.6, 0, -6.15)
     group.add(mika)
-    npcState.mika = { group: mika, head: mika.userData.head, torso: mika.userData.torso, baseY: 0, phase: 1.7, turn: 0, look: 0 }
+    npcState.mika = { group: mika, head: mika.userData.head, torso: mika.userData.torso, arms: mika.userData.arms, baseY: 0, phase: 1.7, turn: 0, look: 0 }
     addCollider(-14.05, -13.15, -6.55, -5.72, { tag: 'prop', blocksSight: false })
 
     const stainMat = new THREE.MeshBasicMaterial({ map: T.grime, color: 0x050607, transparent: true, opacity: 0.32, depthWrite: false })
@@ -1999,7 +1992,7 @@ export function createWorld(scene, T, opts = {}) {
     if (x > 4.2 && x < 11.2 && z > -8.6 && z < -1.4) return 'apt403'
     if (x > -5 && x < 1 && z > 1.4 && z < 5.6) return 'wash'
     if (x > -18.8 && x < 19 && z >= -1.4 && z <= 1.4) return 'corridor'
-    if (x > -29 && x < -18.8 && z < 6.2) return 'lobby'
+    if (x > -29 && x < -18.8 && z < 5.35) return 'lobby'
     return 'outside'
   }
 
@@ -2215,22 +2208,25 @@ export function createWorld(scene, T, opts = {}) {
       hemi.intensity = 0.48
     }
 
-    // --- rain follows the player
+    // --- rain follows the player (outdoors only)
     if (rain && playerPos) {
-      const pos = rain.geometry.attributes.position
-      const arr = pos.array
-      const { speed, count } = rain.userData
-      for (let i = 0; i < count; i++) {
-        const k = i * 3
-        arr[k + 1] -= speed[i] * dt
-        arr[k] -= dt * 1.6
-        if (arr[k + 1] < 0) {
-          arr[k + 1] = 15 + random() * 2
-          arr[k] = (random() - 0.5) * 32
-          arr[k + 2] = (random() - 0.5) * 28 - 4
+      rain.visible = !isIndoor
+      if (!isIndoor) {
+        const pos = rain.geometry.attributes.position
+        const arr = pos.array
+        const { speed, count } = rain.userData
+        for (let i = 0; i < count; i++) {
+          const k = i * 3
+          arr[k + 1] -= speed[i] * dt
+          arr[k] -= dt * 1.6
+          if (arr[k + 1] < 0) {
+            arr[k + 1] = 15 + random() * 2
+            arr[k] = (random() - 0.5) * 32
+            arr[k + 2] = (random() - 0.5) * 28 - 4
+          }
         }
+        pos.needsUpdate = true
       }
-      pos.needsUpdate = true
       rain.position.set(playerPos.x, 0, playerPos.z - 4)
       sky.position.set(playerPos.x, 0, playerPos.z)
       stars.position.copy(sky.position)

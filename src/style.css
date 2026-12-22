@@ -887,7 +887,8 @@ kbd {
 #btn-interact {
   width: 68px !important;
   height: 68px !important;
-  font-size: 1.25rem !important;
+  font-size: 0.64rem !important;
+  letter-spacing: 0.1em !important;
   background: rgba(231, 177, 108, 0.2) !important;
   border-color: rgba(231, 177, 108, 0.62) !important;
   color: #fbeed6 !important;
@@ -899,8 +900,9 @@ kbd {
   50% { box-shadow: 0 0 0 7px rgba(231, 177, 108, 0.18), 0 0 28px rgba(231, 177, 108, 0.5); }
 }
 
-body.touch #flash-key { display: none; }
-body.touch #prompt { bottom: calc(164px + var(--safe-b)); }
+body.touch #flash-key, body.touch #prompt-key, body.touch #doc-close kbd { display: none; }
+body.touch #doc-close { padding-left: 26px; padding-right: 26px; }
+body.touch #prompt { bottom: calc(164px + var(--safe-b)); padding: 7px 14px; }
 body.touch #subtitle { bottom: calc(158px + var(--safe-b)); width: min(700px, 94vw); padding: 10px 14px 12px; }
 body.touch #subtitle.cutscene { bottom: calc(34px + var(--safe-b)); }
 body.touch #mobile-ui.hidden { display: none !important; }
