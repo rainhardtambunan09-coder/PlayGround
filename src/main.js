@@ -1285,7 +1285,13 @@ function applyQuality(q) {
   activeQuality = qualityConfig(q);
   renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, activeQuality.pixelRatio));
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  world.sun.castShadow = !!activeQuality.shadows;
+  const sun = world.sun;
+  sun.castShadow = !!activeQuality.shadows;
+  const size = activeQuality.shadowSize || 2048;
+  if (sun.shadow.mapSize.x !== size) {
+    sun.shadow.mapSize.set(size, size);
+    if (sun.shadow.map) { sun.shadow.map.dispose(); sun.shadow.map = null; }
+  }
   renderer.shadowMap.needsUpdate = true;
 }
 
@@ -1588,8 +1594,8 @@ function startGame() {
   applyTimeIfNeeded(true);
   updateAllHUD();
   updateFocusUI();
+  const welcomeBack = hasSave;
   saveNow();
-  const welcomeBack = hasSave && savedRaw !== null;
   toast(welcomeBack ? 'Welcome back to ReFarm' : 'Welcome to ReFarm', {
     sub: welcomeBack ? `Day ${state.day} · ${state.coins} coins in your pocket` : 'Start by tilling a wild bed with your hoe.',
     icon: 'leaf', tone: 'gold',
@@ -1598,6 +1604,8 @@ function startGame() {
 
 function goTitle() {
   if (mode !== 'playing') return;
+  state.player.x = player.x;
+  state.player.z = player.z;
   closeModalEl(elModalShop, false);
   closeModalEl(elModalMenu, false);
   saveNow();
@@ -1791,10 +1799,38 @@ function pollGamepad() {
     return Math.sign(v) * ((a - 0.2) / 0.8);
   };
   const aEdge = edge(0), bEdge = edge(1), lbEdge = edge(4), rbEdge = edge(5), startEdge = edge(9);
+  const upEdge = edge(12), downEdge = edge(13), leftEdge = edge(14), rightEdge = edge(15);
   if (mode === 'title') { if (aEdge || startEdge) startGame(); return; }
-  if (mode !== 'playing') return;
-  if (isPaused()) {
-    if (bEdge || startEdge) closeTopModal();
+  if (mode !== 'playing' || sleeping) return;
+  const openModal = !elModalMenu.classList.contains('hidden') ? elModalMenu : (!elModalShop.classList.contains('hidden') ? elModalShop : null);
+  if (openModal) {
+    if (bEdge || startEdge) { closeTopModal(); return; }
+    // D-pad moves the focus ring through the open panel, A activates.
+    const all = $$('button:not([disabled])', openModal).filter((el) => el.getClientRects().length > 0);
+    const actions = all.filter((el) => !el.classList.contains('modal-close'));
+    const list = actions.length ? actions : all;
+    if (!list.length) return;
+    let idx = list.indexOf(document.activeElement);
+    const step = (downEdge || rightEdge ? 1 : 0) - (upEdge || leftEdge ? 1 : 0);
+    if (step) {
+      const next = idx < 0 ? (step > 0 ? 0 : list.length - 1) : (idx + step + list.length) % list.length;
+      list[next].focus();
+      audio.uiClick();
+      return;
+    }
+    if (aEdge) {
+      const target = list[idx >= 0 ? idx : 0];
+      if (target) {
+        target.click();
+        requestAnimationFrame(() => {
+          if (openModal.classList.contains('hidden')) return;
+          if (!openModal.contains(document.activeElement)) {
+            const again = $$('button:not([disabled])', openModal).filter((el) => el.getClientRects().length > 0 && !el.classList.contains('modal-close'));
+            if (again[0]) again[0].focus();
+          }
+        });
+      }
+    }
     return;
   }
   if (aEdge) doAction();
@@ -1827,7 +1863,7 @@ function handleResetClick() {
   if (mode !== 'playing' || sleeping) return;
   if (!elBtnReset.classList.contains('armed')) {
     elBtnReset.classList.add('armed');
-    elBtnReset.innerHTML = `${svgUse('reset')} Tap again to reset`;
+    elBtnReset.innerHTML = `${svgUse('reset')} ${hintFor('Click again to reset', 'Tap again to reset')}`;
     clearTimeout(resetArmedTimer);
     resetArmedTimer = setTimeout(() => {
       elBtnReset.classList.remove('armed');
@@ -1934,6 +1970,7 @@ function frame(now) {
   if (document.hidden) return;
   const dt = Math.min(0.05, Math.max(0.0001, rawDt));
 
+  pollGamepad();
   if (mode === 'title' || mode === 'loading') {
     visualTime += dt;
     updateTitleCamera(dt);
@@ -1944,7 +1981,6 @@ function frame(now) {
   }
 
   // ---- Playing ----
-  pollGamepad();
   const paused = isPaused();
   const simDt = paused ? 0 : dt;
 
