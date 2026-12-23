@@ -41,12 +41,28 @@ export class StaticBatch {
       list = [];
       this.buckets.set(mat, list);
     }
-    geom.applyMatrix4(matrix);
-    list.push(geom);
+    // mergeGeometries requires every geometry in a bucket to agree on the
+    // index type and attribute set. Primitives vary (IcosahedronGeometry and
+    // ExtrudeGeometry are non-indexed, others carry extra attributes), so
+    // flatten everything to position/normal/uv non-indexed triangles.
+    let g = geom.index ? geom.toNonIndexed() : geom;
+    if (!g.attributes.normal) g.computeVertexNormals();
+    if (!g.attributes.uv) {
+      const count = g.attributes.position.count;
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(count * 2), 2));
+    }
+    for (const name of Object.keys(g.attributes)) {
+      if (name !== 'position' && name !== 'normal' && name !== 'uv') g.deleteAttribute(name);
+    }
+    g.morphAttributes = {};
+    g.clearGroups();
+    g.applyMatrix4(matrix);
+    list.push(g);
   }
   build(scene) {
     let meshes = 0;
     for (const [mat, geoms] of this.buckets) {
+      if (!mat || !mat.isMaterial) { console.warn('ReFarm: skipped a batch with a missing material'); continue; }
       const merged = mergeGeometries(geoms, false);
       if (!merged) {
         console.warn('ReFarm: could not merge a batch for', mat.name || mat.uuid);
@@ -137,7 +153,7 @@ function frontWindow(ctx, x, y, z, w, h, opts = {}) {
   }
   if (flowerBox) {
     addBox(batch, mats.woodDark, w + 0.2, 0.22, 0.28, x, y - h / 2 - 0.29, z + 0.2, { uv: [1, 0.3] });
-    addBox(batch, mats.soil, w + 0.12, 0.06, 0.2, x, y - h / 2 - 0.17, z + 0.2);
+    addBox(batch, mats.soilBase, w + 0.12, 0.06, 0.2, x, y - h / 2 - 0.17, z + 0.2, { uv: [1, 0.25] });
     const r = rng(Math.floor(x * 37 + y * 11));
     const blossom = [mats.blossomPink, mats.blossomYellow, mats.blossomWhite, mats.blossomLilac, mats.blossomRed];
     for (let i = 0; i < 6; i++) {

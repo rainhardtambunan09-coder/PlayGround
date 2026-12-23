@@ -148,6 +148,7 @@ function makeMaterials(tex) {
     scarecrowDenim: std({ map: tex.wood, color: 0x53778d, roughness: 0.95 }),
     rope: std({ color: 0xc0a171, roughness: 1 }),
     burlapSack: std({ color: 0xc3a06e, roughness: 1 }),
+    whiteCloth: std({ color: 0xf6efdd, roughness: 0.96, side: THREE.DoubleSide }),
     ink: std({ color: 0x2a2b28, roughness: 0.9 }),
     producePumpkin: std({ color: 0xea8b3b, roughness: 0.72 }),
     produceCarrot: std({ color: 0xef8c3a, roughness: 0.75 }),
@@ -336,7 +337,8 @@ function createClouds(scene) {
     [0.9, 0.7, -0.35, 1.45, 1.0, 1.05], [-1.15, 0.8, 0.3, 1.25, 0.95, 1.05], [3.7, -0.5, 0, 1.05, 0.7, 0.95],
   ];
   const geos = parts.map(([x, y, z, sx, sy, sz]) => {
-    const g = new THREE.IcosahedronGeometry(1, 1).toNonIndexed();
+    const g = new THREE.IcosahedronGeometry(1, 1);
+    if (g.index) g.toNonIndexed();
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(sx, sy, sz)));
     return g;
   });
@@ -429,7 +431,6 @@ export function createWorld(scene, renderer, quality) {
   const mats = makeMaterials(tex);
   const batch = new StaticBatch();
   const colliders = { boxes: [], circles: [] };
-  const scatterBlockers = { boxes: [], circles: [] };
 
   // --- Lights ---
   const hemi = new THREE.HemisphereLight(0xd6ecff, 0x86936c, 1.05);
@@ -559,6 +560,8 @@ export function createWorld(scene, renderer, quality) {
   // --- Pond ---
   const pond = { x: LAYOUT.POND.x, z: LAYOUT.POND.z, r: LAYOUT.POND.r };
   const pondDecorGroup = new StaticBatch();
+  let water;
+  let waterUniforms;
   {
     const P = pond;
     // shoreline
@@ -595,7 +598,7 @@ export function createWorld(scene, renderer, quality) {
       wp.setXY(i, x * f, y * f);
     }
     wGeo.computeVertexNormals();
-    const waterUniforms = {
+    waterUniforms = {
       uTime: { value: 0 },
       uDeep: { value: new THREE.Color('#2f6b7a') },
       uShallow: { value: new THREE.Color('#74aaa4') },
@@ -656,7 +659,7 @@ export function createWorld(scene, renderer, quality) {
         }
       `,
     });
-    const water = new THREE.Mesh(wGeo, waterMat);
+    water = new THREE.Mesh(wGeo, waterMat);
     water.rotation.x = -Math.PI / 2;
     water.position.set(P.x, 0.075, P.z);
     water.renderOrder = 2;

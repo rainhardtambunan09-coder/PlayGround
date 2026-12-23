@@ -144,21 +144,21 @@ svg { display: block; }
 .tagline em { font-style: italic; color: #f5d69a; }
 .lede { margin: 16px 0 0; max-width: 450px; font-size: clamp(14px, 1.15vw, 16px); line-height: 1.65; color: rgba(250, 243, 229, 0.86); font-weight: 550; text-shadow: 0 2px 14px rgba(8, 21, 13, 0.35); }
 .title-actions { display: flex; flex-direction: column; align-items: flex-start; gap: 13px; margin-top: 30px; }
-.btn-start {
+.btn.btn-start {
   display: inline-flex; align-items: center; gap: 14px; padding: 9px 16px 9px 11px; border: none; border-radius: 99px; cursor: pointer;
   background: linear-gradient(180deg, #fdf8eb, #f4e7cd); color: var(--forest-deep);
   box-shadow: 0 18px 44px rgba(7, 19, 11, 0.4), 0 2px 0 rgba(255, 255, 255, 0.8) inset, 0 -3px 0 rgba(175, 143, 94, 0.25) inset;
   transition: transform 0.32s var(--ease-spring), box-shadow 0.3s ease, background 0.3s ease; min-width: 270px; text-align: left;
 }
-.btn-start:hover { transform: translateY(-3px) scale(1.02); box-shadow: 0 24px 54px rgba(7, 19, 11, 0.46), 0 0 0 5px rgba(250, 236, 208, 0.28); background: linear-gradient(180deg, #fffbf2, #f8ecd5); }
-.btn-start:active { transform: translateY(0) scale(0.985); }
+.btn.btn-start:hover { transform: translateY(-3px) scale(1.02); box-shadow: 0 24px 54px rgba(7, 19, 11, 0.46), 0 0 0 5px rgba(250, 236, 208, 0.28); background: linear-gradient(180deg, #fffbf2, #f8ecd5); }
+.btn.btn-start:active { transform: translateY(0) scale(0.985); }
 .btn-start-icon { width: 50px; height: 50px; border-radius: 50%; background: linear-gradient(145deg, #3c6442, #25452d); color: #f7e8c9; display: grid; place-items: center; box-shadow: 0 6px 14px rgba(31, 58, 39, 0.35), inset 0 1px 0 rgba(255, 255, 255, 0.18); flex: none; }
 .btn-start-icon svg { width: 22px; height: 22px; margin-left: 3px; }
 .btn-start-text { display: flex; flex-direction: column; gap: 1px; line-height: 1.12; flex: 1; }
 .btn-start-text strong { font-family: var(--font-display); font-size: 25px; font-weight: 640; letter-spacing: -0.025em; }
-.btn-start-text small { font-size: 11.5px; font-weight: 750; color: var(--ink-soft); letter-spacing: 0.025em; }
-.btn-start .btn-arrow { width: 20px; height: 20px; margin-right: 6px; color: var(--forest); transition: transform 0.3s var(--ease-spring); flex: none; }
-.btn-start:hover .btn-arrow { transform: translateX(4px); }
+.btn-start-text small { font-size: 11.5px; font-weight: 800; color: #4f6252; letter-spacing: 0.025em; }
+.btn.btn-start .btn-arrow { width: 20px; height: 20px; margin-right: 6px; color: var(--forest); transition: transform 0.3s var(--ease-spring); flex: none; }
+.btn.btn-start:hover .btn-arrow { transform: translateX(4px); }
 .title-badges { display: flex; flex-wrap: wrap; gap: 8px 16px; padding-left: 6px; font-size: 12px; font-weight: 700; color: rgba(250, 243, 229, 0.82); }
 .title-badges span { display: inline-flex; align-items: center; gap: 6px; }
 .title-badges svg { width: 14px; height: 14px; color: #f3cb7e; }
@@ -578,7 +578,7 @@ body.touch-ui .action-btn::after { content: "TAP"; position: absolute; bottom: 8
   .quest-reward { font-size: 9.5px; padding: 3px 6px; }
   .hint-strip { font-size: 10.5px; padding: 7px 8px; gap: 6px; margin-top: 6px; }
   .hint-bulb { width: 18px; height: 18px; border-radius: 6px; }
-  #toast-stack { top: calc(var(--pad-top) + 52px); }
+  #toast-stack { top: calc(var(--pad-top) + 102px); }
 
   .hotbar-wrap { bottom: calc(var(--pad-bottom) + 82px); gap: 0; }
   .hotbar { padding: 6px; gap: 4px; border-radius: 20px; }
@@ -602,7 +602,7 @@ body.touch-ui .action-btn::after { content: "TAP"; position: absolute; bottom: 8
   body.touch-ui .action-btn { width: 80px; height: 80px; }
   .action-icon svg { width: 29px; height: 29px; }
   .action-name { font-size: 10px; padding: 4px 10px; }
-  #world-label { font-size: 10.5px; padding: 5px 6px 5px 9px; gap: 6px; }
+  #world-label { font-size: 10.5px; padding: 5px 6px 5px 9px; gap: 6px; max-width: calc(100vw - 20px); white-space: normal; flex-wrap: wrap; justify-content: center; row-gap: 3px; }
   .wl-name { font-size: 11.5px; }
   .wl-status { font-size: 10px; padding-left: 6px; }
 
@@ -634,6 +634,29 @@ body.touch-ui .action-btn::after { content: "TAP"; position: absolute; bottom: 8
   .quest-card { width: 208px; }
 }
 
+/* Narrow portrait phones: the touch controls sit at the bottom corners, so
+   lift the hotbar clear of the joystick and action button. */
+@media (max-width: 580px) {
+  .hotbar-wrap { bottom: calc(var(--pad-bottom) + 146px); }
+}
+
+/* Short desktop / laptop windows: keep the title composition from colliding
+   with the header and footer. */
+@media (min-width: 761px) and (max-height: 720px) {
+  .title-top { padding-top: calc(var(--pad-top) + 2px); }
+  .title-content { top: calc(50% + 10px); }
+  .eyebrow { margin-bottom: 10px; }
+  .logo { font-size: clamp(64px, 10.5vh, 100px); padding-right: 42px; }
+  .logo-leaf { width: 36px; height: 36px; top: -4px; }
+  .tagline { margin-top: 14px; font-size: clamp(20px, 3.2vh, 28px); }
+  .lede { margin-top: 10px; font-size: 13.5px; line-height: 1.5; }
+  .title-actions { margin-top: 16px; gap: 9px; }
+  .btn.btn-start { padding: 7px 14px 7px 9px; }
+  .btn-start-icon { width: 42px; height: 42px; }
+  .btn-start-text strong { font-size: 21px; }
+  .title-features { display: none; }
+}
+
 @media (max-height: 560px) and (orientation: landscape) {
   .title-content { top: 48%; width: min(520px, 55vw); left: 5vw; }
   .eyebrow { margin-bottom: 8px; font-size: 9.5px; }
@@ -642,7 +665,7 @@ body.touch-ui .action-btn::after { content: "TAP"; position: absolute; bottom: 8
   .tagline { margin-top: 10px; font-size: 19px; }
   .lede { display: none; }
   .title-actions { margin-top: 12px; flex-direction: row; align-items: center; gap: 10px; }
-  .btn-start { min-width: 220px; padding: 6px 12px 6px 8px; }
+  .btn.btn-start { min-width: 220px; padding: 6px 12px 6px 8px; }
   .btn-start-icon { width: 38px; height: 38px; }
   .btn-start-text strong { font-size: 20px; }
   .title-features { display: none; }
@@ -650,6 +673,7 @@ body.touch-ui .action-btn::after { content: "TAP"; position: absolute; bottom: 8
   .title-version { display: none; }
 
   .hud-top { padding-top: 2px; }
+  #toast-stack { top: calc(var(--pad-top) + 94px); }
   .quest-card { top: calc(var(--pad-top) + 48px); }
   .hotbar-wrap { bottom: calc(var(--pad-bottom) + 2px); left: 50%; }
   .hotbar-caption { display: none; }
