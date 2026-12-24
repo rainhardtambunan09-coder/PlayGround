@@ -305,6 +305,88 @@ export class AudioEngine {
     }
   }
 
+  // ------------------------------------------------------------
+  // Fishing
+  // ------------------------------------------------------------
+  fishingCast() {
+    if (!this.started || !this.enabled) return;
+    this.noise({ dur: 0.34, gain: 0.09, attack: 0.03, type: 'bandpass', freq: 480, freqEnd: 2200, q: 1.1 });
+    this.tone({ type: 'sine', f0: 520, f1: 900, dur: 0.12, gain: 0.025, attack: 0.01, pan: 0.2 });
+  }
+
+  splash(size = 1) {
+    if (!this.started || !this.enabled) return;
+    const s = clamp(size, 0.4, 2.2);
+    this.noise({ dur: 0.34 * s, gain: 0.14 * s, attack: 0.006, type: 'bandpass', freq: 1500, freqEnd: 420, q: 0.7 });
+    this.noise({ dur: 0.22 * s, gain: 0.06 * s, attack: 0.015, type: 'highpass', freq: 2800, q: 0.5, when: 0.025 });
+    this.tone({ type: 'sine', f0: 330, f1: 110, dur: 0.2 * s, gain: 0.12 * s, attack: 0.004 });
+    for (let i = 0; i < 4; i++) {
+      this.tone({ type: 'sine', f0: rand(500, 900), f1: rand(1100, 1600), dur: rand(0.03, 0.065), gain: rand(0.02, 0.045), attack: 0.004, when: rand(0.03, 0.3 * s), pan: rand(-0.35, 0.35) });
+    }
+  }
+
+  fishBite() {
+    if (!this.started || !this.enabled) return;
+    this.splash(0.55);
+    this.tone({ type: 'triangle', f0: 880, f1: 1320, dur: 0.1, gain: 0.085, attack: 0.004, when: 0.02, pan: 0.15 });
+    this.tone({ type: 'triangle', f0: 1175, f1: 1568, dur: 0.12, gain: 0.07, attack: 0.004, when: 0.13, pan: 0.15 });
+  }
+
+  fishCatch(rarity = 'Common') {
+    if (!this.started || !this.enabled) return;
+    this.splash(1.25);
+    const rare = rarity === 'Rare' || rarity === 'Legendary';
+    const notes = rarity === 'Legendary' ? [60, 64, 67, 72, 76, 79, 84] : rare ? [64, 67, 72, 76, 79] : [67, 72, 76];
+    notes.forEach((n, i) => {
+      const f = midiToFreq(n);
+      const when = 0.12 + i * 0.085;
+      this.tone({ type: 'triangle', f0: f, dur: 0.55, gain: rare ? 0.095 : 0.08, attack: 0.006, when, pan: (i % 2 ? 0.18 : -0.18) });
+      this.tone({ type: 'sine', f0: f * 2, dur: 0.36, gain: rare ? 0.035 : 0.024, attack: 0.005, when, pan: (i % 2 ? 0.18 : -0.18) });
+    });
+  }
+
+  fishMiss() {
+    if (!this.started || !this.enabled) return;
+    this.tone({ type: 'sine', f0: 330, f1: 196, dur: 0.22, gain: 0.065, attack: 0.01 });
+    this.noise({ dur: 0.2, gain: 0.04, attack: 0.02, type: 'bandpass', freq: 700, freqEnd: 380, q: 0.8 });
+  }
+
+  // ------------------------------------------------------------
+  // Cottage interior one-shots
+  // ------------------------------------------------------------
+  door() {
+    if (!this.started || !this.enabled) return;
+    this.noise({ dur: 0.28, gain: 0.09, attack: 0.03, type: 'bandpass', freq: 340, freqEnd: 210, q: 2.2 });
+    this.tone({ type: 'triangle', f0: 150, f1: 96, dur: 0.24, gain: 0.075, attack: 0.02 });
+    this.tone({ type: 'sine', f0: 640, f1: 430, dur: 0.08, gain: 0.03, attack: 0.01, when: 0.24 });
+  }
+
+  radio(on = true) {
+    if (!this.started || !this.enabled) return;
+    this.tone({ type: 'triangle', f0: 520, f1: 360, dur: 0.05, gain: 0.055, attack: 0.003 });
+    if (on) {
+      this.noise({ dur: 0.18, gain: 0.035, attack: 0.02, type: 'bandpass', freq: 2100, q: 0.9, when: 0.04 });
+      [67, 72, 76, 79].forEach((n, i) => {
+        this.tone({ type: 'sine', f0: midiToFreq(n), dur: 0.46, gain: 0.05, attack: 0.02, when: 0.12 + i * 0.11, pan: -0.15 + i * 0.1 });
+      });
+    }
+  }
+
+  hearth() {
+    if (!this.started || !this.enabled) return;
+    for (let i = 0; i < 5; i++) {
+      this.noise({ dur: rand(0.03, 0.07), gain: rand(0.035, 0.07), attack: 0.003, type: 'bandpass', freq: rand(900, 2800), q: 1.6, when: rand(0, 0.35), pan: rand(-0.3, 0.3) });
+    }
+    this.tone({ type: 'sine', f0: 180, f1: 110, dur: 0.34, gain: 0.04, attack: 0.08, when: 0.04 });
+  }
+
+  tea() {
+    if (!this.started || !this.enabled) return;
+    this.noise({ dur: 0.42, gain: 0.075, attack: 0.06, type: 'bandpass', freq: 620, freqEnd: 980, q: 1.4 });
+    this.tone({ type: 'sine', f0: 660, f1: 560, dur: 0.32, gain: 0.045, attack: 0.03, when: 0.18 });
+    this.tone({ type: 'sine', f0: 990, dur: 0.36, gain: 0.03, attack: 0.02, when: 0.28 });
+  }
+
   harvest(kind = 'wheat') {
     if (!this.started || !this.enabled) return;
     this.noise({ dur: 0.18, gain: 0.115, attack: 0.015, type: 'bandpass', freq: 1500, freqEnd: 900, q: 0.7 });

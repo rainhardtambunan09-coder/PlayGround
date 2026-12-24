@@ -11,6 +11,7 @@ import {
 } from './structures.js';
 import { LAYOUT, ANIMALS } from './layout.js';
 import { buildCropGeometries, buildWildGeometry, RIPE_HEIGHT } from './crops.js';
+import { buildCottageInterior } from './interior.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -655,6 +656,12 @@ export function createWorld(scene, renderer, quality) {
     }
   }
   batch.build(scene);
+
+  // --- Enterable Rosewood Cottage interior (toggled when stepping inside) ---
+  const interior = buildCottageInterior(mats, tex, LAYOUT.INTERIOR);
+  scene.add(interior.group);
+  let insideInterior = false;
+  let interiorRadio = true;
 
   // --- Pond ---
   const pond = { x: LAYOUT.POND.x, z: LAYOUT.POND.z, r: LAYOUT.POND.r };
@@ -1576,7 +1583,38 @@ export function createWorld(scene, renderer, quality) {
     readyMarkers.instanceMatrix.needsUpdate = true;
   }
 
+  function pushOutBox(pos, radius, b) {
+    const cx = clamp(pos.x, b.minX, b.maxX), cz = clamp(pos.z, b.minZ, b.maxZ);
+    const dx = pos.x - cx, dz = pos.z - cz;
+    const d2 = dx * dx + dz * dz;
+    if (d2 >= radius * radius) return false;
+    if (d2 > 1e-8) {
+      const d = Math.sqrt(d2);
+      const push = radius - d;
+      pos.x += (dx / d) * push;
+      pos.z += (dz / d) * push;
+    } else {
+      const dl = pos.x - b.minX, dr = b.maxX - pos.x, dn = pos.z - b.minZ, df = b.maxZ - pos.z;
+      const m = Math.min(dl, dr, dn, df);
+      if (m === dl) pos.x = b.minX - radius;
+      else if (m === dr) pos.x = b.maxX + radius;
+      else if (m === dn) pos.z = b.minZ - radius;
+      else pos.z = b.maxZ + radius;
+    }
+    return true;
+  }
+
   function resolveCircle(pos, radius) {
+    if (insideInterior) {
+      const I = LAYOUT.INTERIOR;
+      let hit = false;
+      if (pos.x < I.minX + radius) { pos.x = I.minX + radius; hit = true; }
+      if (pos.x > I.maxX - radius) { pos.x = I.maxX - radius; hit = true; }
+      if (pos.z < I.minZ + radius) { pos.z = I.minZ + radius; hit = true; }
+      if (pos.z > I.maxZ - radius) { pos.z = I.maxZ - radius; hit = true; }
+      for (const b of I.colliders) if (pushOutBox(pos, radius, b)) hit = true;
+      return hit;
+    }
     // boundary
     const br = LAYOUT.BOUNDARY_RADIUS;
     const distO = Math.hypot(pos.x, pos.z);
@@ -1623,6 +1661,7 @@ export function createWorld(scene, renderer, quality) {
   }
 
   function surfaceAt(x, z) {
+    if (insideInterior) return 'wood';
     // wooden porch / steps
     if (x > 3.6 && x < 7.4 && z > -6.5 && z < -4.75) return 'wood';
     // tilled soil of field beds
@@ -1653,20 +1692,21 @@ export function createWorld(scene, renderer, quality) {
     sky.uniforms.glow.value = nums.glow;
     sun.position.copy(sunDir).multiplyScalar(56);
     sun.color.copy(cur.sun);
-    sun.intensity = nums.sunI;
+    const inShade = insideInterior ? 0.12 : 1;
+    sun.intensity = nums.sunI * inShade;
     hemi.color.copy(cur.hemiSky);
     hemi.groundColor.copy(cur.hemiGround);
-    hemi.intensity = nums.hemiI;
+    hemi.intensity = nums.hemiI * (insideInterior ? 0.42 : 1);
     ambient.color.copy(cur.amb);
-    ambient.intensity = nums.ambI;
+    ambient.intensity = nums.ambI * (insideInterior ? 0.35 : 1);
     scene.fog.color.copy(cur.fog);
-    scene.fog.density = 0.0052 + nums.night * 0.0013;
-    renderer.toneMappingExposure = nums.exposure;
+    scene.fog.density = insideInterior ? 0.001 : 0.0052 + nums.night * 0.0013;
+    renderer.toneMappingExposure = nums.exposure + (insideInterior ? 0.08 : 0);
     mats.glass.emissiveIntensity = nums.night * 1.9;
     mats.lantern.emissiveIntensity = 0.2 + nums.night * 2.6;
     porchLight.intensity = nums.night * 24;
     standLight.intensity = nums.night * 16;
-    scene.environmentIntensity = 0.55 * (1 - nums.night * 0.62);
+    scene.environmentIntensity = 0.55 * (1 - nums.night * 0.62) * (insideInterior ? 0.3 : 1);
     // clouds pick up the hour's light
     cloudSystem.mat.color.setRGB(1, 1, 1).lerp(new THREE.Color('#5f7097'), nums.night * 0.9);
     stars.starMat.opacity = smoothstep(0.45, 0.95, nums.night) * 0.95;
@@ -1686,6 +1726,8 @@ export function createWorld(scene, renderer, quality) {
     const fireflyOp = smoothstep(0.35, 0.95, nums.night);
     fireflies.mat.opacity = fireflyOp * 0.95;
     pollen.mat.opacity = 0.55 * (1 - nums.night * 0.75);
+    interior.setAmbient(nums.night);
+    interior.setRadio(interiorRadio);
     smokeNight = nums.night;
     nightFactor = nums.night;
     hourState = h;
@@ -1704,6 +1746,7 @@ export function createWorld(scene, renderer, quality) {
 
   function update(dt, time, playerPos) {
     clockTime = time;
+    if (insideInterior) interior.update(time);
     windUniform.value = time;
     if (windmill.rotor) windmill.rotor.rotation.z = -time * windmill.speed;
     // clouds
@@ -1852,16 +1895,28 @@ export function createWorld(scene, renderer, quality) {
     pMesh.instanceMatrix.needsUpdate = true;
   }
 
-  function findFocus(playerPos) {
+  function findFocus(playerPos, preferStationId = null) {
     let best = null;
+    if (insideInterior) {
+      for (const spot of LAYOUT.INTERIOR.spots) {
+        const d = Math.hypot(playerPos.x - spot.x, playerPos.z - spot.z);
+        if (d <= spot.radius && (!best || d < best.score)) best = { type: 'interior', spot, dist: d, score: d };
+      }
+      return best;
+    }
     for (const p of plots) {
       const d = Math.hypot(playerPos.x - p.x, playerPos.z - p.z);
-      if (d <= 3.0 && (!best || d < best.dist)) best = { type: 'plot', plot: p, dist: d, score: d };
+      if (d <= 3.0) {
+        const score = d;
+        if (!best || score < best.score) best = { type: 'plot', plot: p, dist: d, score };
+      }
     }
     for (const s of LAYOUT.STATIONS) {
       const d = Math.hypot(playerPos.x - s.x, playerPos.z - s.z);
       if (d <= s.radius) {
-        const score = d - 0.35;
+        // A preferred station (the pond while holding the rod) wins over
+        // wandering ducks and other nearby distractions.
+        const score = d - 0.35 - (preferStationId === s.id ? 10 : 0);
         if (!best || score < best.score) best = { type: 'station', station: s, dist: d, score };
       }
     }
@@ -1881,11 +1936,28 @@ export function createWorld(scene, renderer, quality) {
     hoveredPlot = index;
   }
 
+  function setInterior(on) {
+    insideInterior = !!on;
+    interior.group.visible = insideInterior;
+    if (!insideInterior && selector) selector.visible = false;
+    interior.setRadio(interiorRadio);
+    applyTime(hourState);
+  }
+  function setRadio(on) {
+    interiorRadio = !!on;
+    interior.setRadio(interiorRadio);
+  }
+  function groundHeight(x, z) {
+    return insideInterior ? LAYOUT.INTERIOR.floorY : heightAt(x, z);
+  }
+
   return {
     tex, mats, paths, plots, colliders, stations: LAYOUT.STATIONS, pond,
     sun, hemi, sky, water, pitcher: null,
-    heightAt, nearestPath, surfaceAt, resolve: resolveCircle, isFreeScatter,
+    heightAt: groundHeight, nearestPath, surfaceAt, resolve: resolveCircle, isFreeScatter,
     applyTime, update, refreshPlot, findFocus, setHoveredPlot, burst, selector,
+    setInterior, setRadio, interior,
+    get inside() { return insideInterior; },
     windmill, cottage, get nightFactor() { return nightFactor; }, get hourState() { return hourState; },
     get smoke() { return smoke; },
     animals, setAnimalReady, hopAnimal,

@@ -8,7 +8,8 @@ import './style.css';
 import * as THREE from 'three';
 import { createWorld } from './world.js';
 import { AudioEngine } from './audio.js';
-import { LAYOUT, CROPS, TOOLS, GOODS, ANIMALS } from './layout.js';
+import { LAYOUT, CROPS, TOOLS, GOODS, ANIMALS, FISH } from './layout.js';
+import { createFishingRig } from './fishing.js';
 
 // ------------------------------------------------------------
 // Tiny helpers
@@ -16,6 +17,7 @@ import { LAYOUT, CROPS, TOOLS, GOODS, ANIMALS } from './layout.js';
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const lerp = (a, b, t) => a + (b - a) * t;
 const damp = (cur, target, lambda, dt) => cur + (target - cur) * (1 - Math.exp(-lambda * dt));
 const pad2 = (n) => String(n).padStart(2, '0');
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -35,13 +37,15 @@ const TIME_SCALE = 1 / 30; // 1 real second = 2 in-game minutes (1 hour = 30s)
 const ACTION_TIME = 0.46;
 const SEASONS = ['Spring', 'Late Spring', 'Early Summer', 'High Summer', 'Late Summer', 'Harvest Time'];
 
-const TOOL_ICON = { hoe: 'hoe', water: 'water', wheat: 'wheat', carrot: 'carrot', pumpkin: 'pumpkin' };
+const TOOL_ICON = { hoe: 'hoe', water: 'water', wheat: 'wheat', carrot: 'carrot', pumpkin: 'pumpkin', fishing: 'rod' };
+const FISH_BY_ID = Object.fromEntries(FISH.map((f) => [f.id, f]));
 const TOOL_CAPTION = {
   hoe: 'Hoe in hand — till wild soil into soft beds',
   water: 'Watering can — keep thirsty sprouts happy',
   wheat: 'Wheat seeds — golden stalks in no time',
   carrot: 'Carrot seeds — sweet, crunchy and quick to sell',
   pumpkin: 'Pumpkin seeds — slow growers, big rewards',
+  fishing: 'Bamboo rod — cast at Willow Pond and watch the bobber',
 };
 
 const UPGRADES = [
@@ -49,6 +53,7 @@ const UPGRADES = [
   { id: 'boots', name: 'Springy Garden Boots', desc: 'Walk 15% faster around the farm.', icon: 'sparkle', maxLevel: 1, cost: () => 55 },
   { id: 'basket', name: 'Woven Harvest Basket', desc: 'Every harvest gives +1 extra crop.', icon: 'bag', maxLevel: 1, cost: () => 95 },
   { id: 'satchel', name: 'Forager Satchel', desc: 'Animal goodies sell for 30% more coins.', icon: 'egg', maxLevel: 1, cost: () => 115 },
+  { id: 'lure', name: 'Carved Lucky Lure', desc: 'Rare and legendary pond fish are twice as likely to bite.', icon: 'fish', maxLevel: 1, cost: () => 120 },
 ];
 
 // Animal care shelf — treats are a reusable treat, cozy nest is a comfort upgrade.
@@ -142,7 +147,13 @@ function speedMul() { return 1 + (state.upgrades.boots ? 0.15 : 0); }
 function crateTotal() {
   let sum = CROP_KEYS.reduce((acc, k) => acc + (state.inventory[k] || 0) * CROPS[k].sell, 0);
   for (const k of GOODS_KEYS) sum += (state.inventory[k] || 0) * goodSell(k);
+  if (state.fish) for (const f of FISH) sum += (state.fish[f.id] || 0) * f.sell;
   return sum;
+}
+function fishTotal() {
+  let n = 0;
+  if (state.fish) for (const f of FISH) n += state.fish[f.id] || 0;
+  return n;
 }
 
 function freshState() {
@@ -151,15 +162,19 @@ function freshState() {
     coins: 60, xp: 0, level: 1,
     seeds: { wheat: 6, carrot: 4, pumpkin: 2 },
     inventory: { wheat: 0, carrot: 0, pumpkin: 0, egg: 0, wool: 0, feather: 0 },
+    fish: Object.fromEntries(FISH.map((f) => [f.id, 0])),
     water: 8,
-    upgrades: { can: 0, boots: 0, basket: 0, satchel: 0, cozy: 0 },
+    upgrades: { can: 0, boots: 0, basket: 0, satchel: 0, cozy: 0, lure: 0 },
     tool: 'hoe',
     animals: createAnimalStates(),
     daily: { till: 0, sow: 0, water: 0, harvest: 0 },
     quests: makeQuests(1),
-    stats: { harvested: 0, sold: 0, earned: 0, tilled: 0, planted: 0, watered: 0, goodies: 0 },
-    settings: { sound: true, music: true, quality: 'auto' },
+    stats: { harvested: 0, sold: 0, earned: 0, tilled: 0, planted: 0, watered: 0, goodies: 0, fishCaught: 0 },
+    settings: { sound: true, music: true, quality: 'auto', view: 'body' },
     player: { x: LAYOUT.START.x, z: LAYOUT.START.z },
+    inside: false,
+    radio: true,
+    enteredCottage: false,
   };
   st.water = maxWaterFor(st);
   return st;
@@ -230,6 +245,9 @@ const elXpFill = $('#xp-fill');
 const elBtnSound = $('#btn-sound');
 const elSoundIcon = $('#sound-icon');
 const elBtnMenu = $('#btn-menu');
+const elBtnView = $('#btn-view');
+const elViewIcon = $('#view-icon');
+const elSceneFade = $('#scene-fade');
 const elQuestCard = $('#quest-card');
 const elQuestToggle = $('#quest-toggle');
 const elQuestList = $('#quest-list');
@@ -514,12 +532,114 @@ function buildFarmer() {
 
   root.scale.setScalar(0.9);
   root.traverse((o) => { if (o.isMesh) o.frustumCulled = true; });
-  return { root, visual, torso, legs, armL, armR, head, tools: { hoe, can, pouch }, seedBandMat };
+  return { root, visual, torso, legs, armL, armR, head, toolRoot, tools: { hoe, can, pouch }, seedBandMat };
 }
 
 const playerModel = buildFarmer();
 scene.add(playerModel.root);
 playerModel.root.visible = false;
+
+// ------------------------------------------------------------
+// First-person body-cam tool rig (attached to the camera)
+// ------------------------------------------------------------
+function buildFirstPersonRig(cam) {
+  const root = new THREE.Group();
+  root.name = 'body-cam-rig';
+  root.visible = false;
+  cam.add(root);
+
+  const mat = (color, opts = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.84, metalness: 0, flatShading: true, ...opts });
+  const skin = mat(0xf0bd92, { roughness: 0.9 });
+  const shirt = mat(0xf6ead2, { roughness: 0.94 });
+  const denim = mat(0x43707e, { roughness: 0.92 });
+  const wood = mat(0xb07f4d, { roughness: 0.8 });
+  const metal = mat(0xaebbc1, { roughness: 0.48, metalness: 0.42 });
+  const canMat = mat(0x6fa3a5, { roughness: 0.5, metalness: 0.22 });
+  const canDark = mat(0x4d7f83, { roughness: 0.55, metalness: 0.22 });
+  const sack = mat(0xd8b884, { roughness: 0.96 });
+  const seedBandMat = mat(0xe9b554, { roughness: 0.86 });
+  const leaf = mat(0x6d9652, { roughness: 0.9 });
+
+  const V3 = (x, y, z) => new THREE.Vector3(x, y, z);
+  function segment(a, b, r1, r2, material, seg = 8) {
+    const start = V3(...a), end = V3(...b);
+    const len = start.distanceTo(end);
+    const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, len, seg), material);
+    mesh.position.copy(start).add(end).multiplyScalar(0.5);
+    mesh.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), end.clone().sub(start).normalize());
+    return mesh;
+  }
+  function ball(r, material, pos, scale = [1, 1, 1], ws = 10, hs = 8) {
+    const m = new THREE.Mesh(new THREE.SphereGeometry(r, ws, hs), material);
+    m.position.set(...pos);
+    m.scale.set(...scale);
+    return m;
+  }
+
+  // Arms + hands (right hand holds everything; left hand steadies the seed pouch)
+  const armR = new THREE.Group();
+  armR.add(segment([0.50, -0.62, -0.12], [0.34, -0.31, -0.47], 0.09, 0.075, shirt, 9));
+  armR.add(segment([0.37, -0.37, -0.42], [0.33, -0.29, -0.52], 0.082, 0.072, denim, 9));
+  armR.add(ball(0.078, skin, [0.31, -0.255, -0.58], [1.05, 0.9, 1.2], 10, 8));
+  armR.add(ball(0.038, skin, [0.245, -0.23, -0.62], [0.85, 0.8, 1.5]));
+  root.add(armR);
+
+  const armL = new THREE.Group();
+  armL.add(segment([-0.50, -0.62, -0.12], [-0.31, -0.35, -0.47], 0.09, 0.075, shirt, 9));
+  armL.add(segment([-0.34, -0.41, -0.42], [-0.27, -0.32, -0.53], 0.082, 0.072, denim, 9));
+  armL.add(ball(0.076, skin, [-0.24, -0.285, -0.6], [1.05, 0.9, 1.2], 10, 8));
+  armL.add(ball(0.036, skin, [-0.175, -0.26, -0.64], [0.85, 0.8, 1.5]));
+  root.add(armL);
+
+  // Hoe — long handle rising from the right hand toward the upper-left view
+  const hoe = new THREE.Group();
+  hoe.add(segment([0.41, -0.5, -0.28], [0.12, 0.25, -1.13], 0.024, 0.021, wood, 8));
+  hoe.add(segment([0.15, 0.18, -1.04], [0.12, 0.25, -1.13], 0.036, 0.034, metal, 8));
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.045, 0.24), metal);
+  blade.position.set(0.085, 0.17, -1.16);
+  blade.rotation.set(0.38, 0.1, -0.28);
+  hoe.add(blade);
+  root.add(hoe);
+
+  // Watering can
+  const can = new THREE.Group();
+  can.position.set(0.26, -0.34, -0.64);
+  can.rotation.set(0.16, -0.22, 0.1);
+  const canBody = new THREE.Mesh(new THREE.CylinderGeometry(0.125, 0.145, 0.24, 12), canMat);
+  const canRim = new THREE.Mesh(new THREE.CylinderGeometry(0.135, 0.135, 0.03, 12), canDark);
+  canRim.position.y = 0.12;
+  const spout = segment([0.08, 0.02, -0.04], [0.32, 0.16, -0.16], 0.035, 0.055, canMat, 8);
+  const rose = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.04, 0.055, 10), canDark);
+  rose.position.set(0.345, 0.175, -0.175);
+  rose.rotation.z = -0.95;
+  rose.rotation.y = 0.5;
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.115, 0.025, 6, 12, Math.PI), canDark);
+  handle.position.set(-0.03, 0.15, 0.02);
+  handle.rotation.y = 0.3;
+  can.add(canBody, canRim, spout, rose, handle);
+  root.add(can);
+
+  // Seed pouch (held in both hands)
+  const pouch = new THREE.Group();
+  pouch.position.set(0.015, -0.38, -0.68);
+  const sackMesh = new THREE.Mesh(new THREE.SphereGeometry(0.17, 11, 9), sack);
+  sackMesh.scale.set(0.98, 1.06, 0.8);
+  const tie = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.1, 0.09, 9), canDark);
+  tie.position.y = 0.173;
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.171, 0.166, 0.095, 12), seedBandMat);
+  band.scale.set(0.98, 1, 0.8);
+  const sprout = new THREE.Mesh(new THREE.ConeGeometry(0.055, 0.14, 5), leaf);
+  sprout.position.set(0.045, 0.265, 0);
+  sprout.rotation.z = -0.35;
+  pouch.add(sackMesh, tie, band, sprout);
+  root.add(pouch);
+
+  root.traverse((o) => { if (o.isMesh) { o.castShadow = false; o.receiveShadow = false; } });
+  return { root, hoe, can, pouch, armL, armR, seedBandMat };
+}
+
+const bodyRig = buildFirstPersonRig(camera);
+const fishingRig = createFishingRig(scene, camera, playerModel.toolRoot);
 
 const player = {
   x: LAYOUT.START.x, z: LAYOUT.START.z, y: 0,
@@ -533,6 +653,27 @@ let actionTimer = 0;
 let actionCooldown = 0;
 let lastSurface = 'grass';
 
+let viewMode = 'body';
+
+function refreshViewVisibility() {
+  const playing = mode === 'playing';
+  const body = viewMode === 'body';
+  const fishing = state.tool === 'fishing';
+  playerModel.root.visible = playing && !body;
+  if (bodyRig) {
+    bodyRig.root.visible = playing && body && !sleeping && !fishing;
+  }
+  if (fishingRig) {
+    fishingRig.setRodVisible(playing && !sleeping && fishing, body);
+  }
+  if (elBtnView) {
+    elBtnView.classList.toggle('cam-body', body);
+    elBtnView.classList.toggle('cam-third', !body);
+    elBtnView.setAttribute('aria-label', body ? 'Body cam active — switch to classic view' : 'Classic view active — switch to body cam');
+    elBtnView.title = body ? 'Body cam (V) — click for classic view' : 'Classic view (V) — click for body cam';
+  }
+}
+
 function updateHeldToolModel() {
   const t = state.tool;
   playerModel.tools.hoe.visible = t === 'hoe';
@@ -540,6 +681,40 @@ function updateHeldToolModel() {
   const isSeed = t === 'wheat' || t === 'carrot' || t === 'pumpkin';
   playerModel.tools.pouch.visible = isSeed;
   if (isSeed) playerModel.seedBandMat.color.set(CROPS[t].color);
+
+  if (bodyRig) {
+    bodyRig.hoe.visible = t === 'hoe';
+    bodyRig.can.visible = t === 'water';
+    bodyRig.pouch.visible = isSeed;
+    bodyRig.armL.visible = isSeed;
+    bodyRig.armR.visible = t === 'hoe' || t === 'water' || isSeed;
+    if (isSeed) bodyRig.seedBandMat.color.set(CROPS[t].color);
+  }
+  refreshViewVisibility();
+}
+
+function setViewMode(next, silent = false) {
+  const m = next === 'third' ? 'third' : 'body';
+  if (viewMode === m) return;
+  viewMode = m;
+  state.settings.view = m;
+  if (m === 'body') cam.pitch = clamp(cam.pitch, -1.05, 1.05);
+  else cam.pitch = clamp(cam.pitch, 0.08, 0.92);
+  refreshViewVisibility();
+  snapCamera();
+  updateFocusUI();
+  if (!silent) {
+    audio.uiClick();
+    toast(m === 'body' ? 'Body-cam on' : 'Classic camera on', {
+      sub: m === 'body' ? 'First-person view — drag to look around and tap V to swap back.' : 'Third-person view — drag to orbit and tap V to return to body-cam.',
+      icon: 'cam',
+    });
+  }
+  queueSave();
+}
+function toggleView() {
+  if (mode !== 'playing' || sleeping || transitioning) return;
+  setViewMode(viewMode === 'body' ? 'third' : 'body');
 }
 
 // ------------------------------------------------------------
@@ -582,9 +757,10 @@ function hydrateState(d) {
   st.xp = Math.max(0, Math.floor(num(d.xp, 0, 0, 999999)));
   for (const k of Object.keys(seedNum)) st.seeds[k] = Math.floor(num(d.seeds && d.seeds[k], seedNum[k], 0, 9999));
   for (const k of Object.keys(invNum)) st.inventory[k] = Math.floor(num(d.inventory && d.inventory[k], invNum[k], 0, 99999));
+  for (const f of FISH) st.fish[f.id] = Math.floor(num(d.fish && d.fish[f.id], 0, 0, 9999));
   for (const k of Object.keys(upgNum)) st.upgrades[k] = Math.floor(num(d.upgrades && d.upgrades[k], upgNum[k], 0, 2));
   st.upgrades.can = Math.min(2, st.upgrades.can); st.upgrades.boots = Math.min(1, st.upgrades.boots); st.upgrades.basket = Math.min(1, st.upgrades.basket);
-  st.upgrades.satchel = Math.min(1, st.upgrades.satchel); st.upgrades.cozy = Math.min(1, st.upgrades.cozy);
+  st.upgrades.satchel = Math.min(1, st.upgrades.satchel); st.upgrades.cozy = Math.min(1, st.upgrades.cozy); st.upgrades.lure = Math.min(1, st.upgrades.lure);
   for (const k of Object.keys(statNum)) st.stats[k] = Math.floor(num(d.stats && d.stats[k], statNum[k], 0, 99999999));
   for (const k of Object.keys(dailyNum)) st.daily[k] = Math.floor(num(d.daily && d.daily[k], 0, 0, 99999));
   st.animals = createAnimalStates();
@@ -606,7 +782,15 @@ function hydrateState(d) {
     sound: d.settings ? d.settings.sound !== false : true,
     music: d.settings ? d.settings.music !== false : true,
     quality: d.settings && ['auto', 'high', 'low'].includes(d.settings.quality) ? d.settings.quality : 'auto',
+    view: d.settings && d.settings.view === 'third' ? 'third' : 'body',
   };
+  st.inside = !!d.inside;
+  st.radio = d.radio !== false;
+  st.enteredCottage = !!d.enteredCottage || st.inside;
+  if (st.inside) {
+    st.player.x = LAYOUT.INTERIOR.entry.x;
+    st.player.z = LAYOUT.INTERIOR.entry.z;
+  }
   st.water = Math.floor(num(d.water, maxWaterFor(st), 0, maxWaterFor(st)));
   if (Array.isArray(d.quests) && d.quests.length) {
     const qs = d.quests.filter((q) => q && typeof q === 'object' && typeof q.type === 'string' && typeof q.label === 'string' && typeof q.target === 'number')
@@ -618,8 +802,14 @@ function hydrateState(d) {
   }
   // if quests were already all claimed and saved day matches, keep; else fine
   if (d.player && Number.isFinite(d.player.x) && Number.isFinite(d.player.z)) {
-    st.player.x = clamp(d.player.x, -31, 31);
-    st.player.z = clamp(d.player.z, -31, 31);
+    if (st.inside) {
+      const I = LAYOUT.INTERIOR;
+      st.player.x = clamp(d.player.x, I.minX + 0.45, I.maxX - 0.45);
+      st.player.z = clamp(d.player.z, I.minZ + 0.45, I.maxZ - 0.45);
+    } else {
+      st.player.x = clamp(d.player.x, -31, 31);
+      st.player.z = clamp(d.player.z, -31, 31);
+    }
   }
   state = st;
   if (d.plots) { applySavedPlots(d.plots); hasSave = true; }
@@ -631,6 +821,9 @@ function hydrateState(d) {
 // ------------------------------------------------------------
 let mode = 'loading'; // loading | title | playing
 let sleeping = false;
+let transitioning = false;
+let transitionTimers = [];
+let hasEnteredCottage = false;
 let currentFocus = null;
 let currentDesc = null;
 let saveDirty = false;
@@ -670,7 +863,98 @@ function setMenuTab(name) {
 }
 
 function isPaused() {
-  return mode !== 'playing' || sleeping || !elModalShop.classList.contains('hidden') || !elModalMenu.classList.contains('hidden');
+  return mode !== 'playing' || sleeping || transitioning || !elModalShop.classList.contains('hidden') || !elModalMenu.classList.contains('hidden');
+}
+
+// ------------------------------------------------------------
+// Scene transitions: the blue door into Rosewood Cottage
+// ------------------------------------------------------------
+function cancelSceneTransition() {
+  for (const id of transitionTimers) clearTimeout(id);
+  transitionTimers = [];
+  transitioning = false;
+  if (elSceneFade) elSceneFade.classList.remove('show');
+}
+
+function beginSceneTransition(midpoint, done) {
+  if (transitioning) return;
+  transitioning = true;
+  player.vx = 0; player.vz = 0; player.speed = 0;
+  clearFocusUI();
+  keys.clear();
+  resetJoy();
+  fishingCancel(false, true);
+  if (elSceneFade) elSceneFade.classList.add('show');
+  transitionTimers.push(setTimeout(() => {
+    midpoint();
+    transitionTimers.push(setTimeout(() => {
+      if (elSceneFade) elSceneFade.classList.remove('show');
+      transitioning = false;
+      transitionTimers = [];
+      done();
+    }, 430));
+  }, 360));
+}
+
+function enterCottage() {
+  if (world.inside || transitioning || mode !== 'playing' || sleeping) return;
+  const I = LAYOUT.INTERIOR;
+  beginSceneTransition(() => {
+    state.inside = true;
+    state.enteredCottage = true;
+    hasEnteredCottage = true;
+    world.setInterior(true);
+    world.setRadio(state.radio);
+    player.x = I.entry.x; player.z = I.entry.z;
+    player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
+    player.y = world.heightAt(player.x, player.z);
+    player.heading = I.entry.yaw + Math.PI;
+    cam.yaw = I.entry.yaw;
+    cam.pitch = viewMode === 'body' ? 0.06 : 0.34;
+    if (viewMode !== 'body') cam.dist = Math.min(cam.dist, 4.2);
+    playerModel.root.position.set(player.x, player.y, player.z);
+    playerModel.root.rotation.y = player.heading;
+    refreshViewVisibility();
+    snapCamera();
+    lastAppliedHour = -999;
+    applyTimeIfNeeded(true);
+    audio.door();
+    updateAllHUD();
+    queueSave();
+  }, () => {
+    updateFocusUI();
+    updateHint();
+    toast('Welcome home', { sub: 'The hearth is crackling. Rest, make tea, tune the radio, or sleep until morning.', icon: 'home', tone: 'gold' });
+  });
+}
+
+function exitCottage() {
+  if (!world.inside || transitioning || mode !== 'playing' || sleeping) return;
+  const I = LAYOUT.INTERIOR;
+  beginSceneTransition(() => {
+    state.inside = false;
+    world.setInterior(false);
+    player.x = I.exit.x; player.z = I.exit.z;
+    player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
+    world.resolve(player, 0.42);
+    player.y = world.heightAt(player.x, player.z);
+    player.heading = I.exit.yaw + Math.PI;
+    cam.yaw = I.exit.yaw;
+    cam.pitch = viewMode === 'body' ? 0.06 : 0.32;
+    playerModel.root.position.set(player.x, player.y, player.z);
+    playerModel.root.rotation.y = player.heading;
+    refreshViewVisibility();
+    snapCamera();
+    lastAppliedHour = -999;
+    applyTimeIfNeeded(true);
+    audio.door();
+    updateAllHUD();
+    queueSave();
+  }, () => {
+    updateFocusUI();
+    updateHint();
+    toast('Back on the farm', { sub: 'Fresh air, open fields, and plenty to grow.', icon: 'leaf' });
+  });
 }
 
 function toast(text, { sub = '', icon = 'leaf', tone = '' } = {}) {
@@ -732,6 +1016,12 @@ function updateSeedsUI() {
     if (!el) continue;
     setText(el, state.seeds[k] || 0);
     el.classList.toggle('empty', (state.seeds[k] || 0) <= 0);
+  }
+  const fishEl = $('#count-fish');
+  if (fishEl) {
+    const n = fishTotal();
+    setText(fishEl, n);
+    fishEl.classList.toggle('empty', n <= 0);
   }
 }
 
@@ -809,7 +1099,15 @@ function updateHint() {
     else { crops++; if (p.progress >= 1) ready++; else if (p.moisture < 0.08) thirsty++; }
   }
   let text;
-  if (wild > 0 && state.stats.tilled === 0) {
+  if (world.inside) {
+    text = hintFor('Rosewood Cottage — warm up by the hearth, tune the radio, or sleep in the bed to start a new morning.', 'Rosewood Cottage — walk to the hearth, radio, kettle or bed and tap the action button.');
+  } else if (state.tool === 'fishing' && fishing.phase !== 'idle') {
+    text = fishing.phase === 'bite'
+      ? hintFor('A fish is biting! Press E to reel it in before it slips away.', 'A fish is biting! Tap the action button to reel it in!')
+      : fishing.phase === 'waiting'
+        ? hintFor('Watch the bobber… wait for a sharp dip, then press E to reel it in.', 'Watch the bobber… wait for a sharp dip, then tap the action button to reel it in.')
+        : hintFor('Fishing line out — hold steady and watch the bobber.', 'Fishing line out — hold steady and watch the bobber.');
+  } else if (wild > 0 && state.stats.tilled === 0) {
     text = hintFor('Press 1 for the hoe, walk up to a wild bed and press E to till it.', 'Tap the hoe in the hotbar, walk up to a wild bed and tap the action button to till it.');
   } else if (empty > 0 && crops === 0 && state.stats.planted === 0) {
     text = hintFor('Lovely soil! Pick a seed (3–5) and press E on your tilled bed to sow it.', 'Lovely soil! Pick a seed in the hotbar and tap the action button on your tilled bed to sow it.');
@@ -830,6 +1128,10 @@ function updateHint() {
     text = hintFor('There are still wild beds to till — grab the hoe (1) and get your hands in the soil.', 'There are still wild beds to till — grab the hoe and get your hands in the soil.');
   } else if (ANIMALS.some((a) => state.animals[a.id] && state.animals[a.id].ready)) {
     text = hintFor('A farm friend has a fresh goodie to share — walk over and press E to collect it.', 'A farm friend has a fresh goodie to share — walk over and tap the action button to collect it.');
+  } else if (state.tool === 'fishing') {
+    text = hintFor('Willow Pond is just east of the farm stand — cast from the bank with E and wait for a bite.', 'Willow Pond is just east of the farm stand — cast from the bank with the action button.');
+  } else if (!hasEnteredCottage) {
+    text = hintFor('The blue door of Rosewood Cottage is open — step inside to rest, make tea or sleep until morning.', 'Step inside Rosewood Cottage to rest by the fire or sleep until morning.');
   } else {
     text = 'Take a slow stroll, say hello to the porch cat, and enjoy the morning.';
   }
@@ -859,7 +1161,16 @@ function renderShop() {
     total += value;
     crateHtml += `<div class="crate-row"><span class="crate-icon ${g.tone}">${svgUse(g.icon)}</span><div class="crate-info"><strong>${g.name} × ${n}</strong><small>${price} coins each${state.upgrades.satchel ? ' · satchel bonus' : ''}</small></div><span class="crate-value">${svgUse('coin', 'coin-icon')}${value}</span></div>`;
   }
-  if (!crateHtml) crateHtml = `<div class="crate-empty">${svgUse('seed')}<strong>Your crate is empty</strong><span>Harvest ripe crops or collect goodies from farm friends and they'll appear here, ready for market.</span></div>`;
+  if (state.fish) {
+    for (const f of FISH) {
+      const n = state.fish[f.id] || 0;
+      if (!n) continue;
+      const value = n * f.sell;
+      total += value;
+      crateHtml += `<div class="crate-row"><span class="crate-icon fish">${svgUse('fish')}</span><div class="crate-info"><strong>${esc(f.name)} × ${n}</strong><small>${f.rarity} pond fish · ${f.sell} coins each</small></div><span class="crate-value">${svgUse('coin', 'coin-icon')}${value}</span></div>`;
+    }
+  }
+  if (!crateHtml) crateHtml = `<div class="crate-empty">${svgUse('seed')}<strong>Your crate is empty</strong><span>Harvest ripe crops, collect goodies from farm friends or catch fish at Willow Pond — they'll appear here, ready for market.</span></div>`;
   let seedHtml = '';
   for (const k of CROP_KEYS) {
     const c = CROPS[k];
@@ -917,10 +1228,12 @@ function renderMenu() {
   const items = [
     ['Harvested', state.stats.harvested],
     ['Goodies gathered', state.stats.goodies || 0],
+    ['Fish caught', state.stats.fishCaught || 0],
     ['Coins earned', state.stats.earned],
     ['Plots tilled', state.stats.tilled],
     ['Seeds sown', state.stats.planted],
     ['Crops watered', state.stats.watered],
+    ['Items sold', state.stats.sold || 0],
   ];
   elMenuStats.innerHTML = items.map(([k, v]) => `<div class="menu-stat"><span>${k}</span><strong>${v}</strong></div>`).join('');
   let friendsHtml = '';
@@ -1019,8 +1332,13 @@ function positionWorldLabel(desc) {
   elWorldLabel.style.top = `${Math.round(py)}px`;
 }
 
+function findPlayerFocus() {
+  const preferPond = !world.inside && state.tool === 'fishing' ? 'pond' : null;
+  return world.findFocus(player, preferPond);
+}
+
 function updateFocusUI() {
-  const focus = world.findFocus(player);
+  const focus = findPlayerFocus();
   currentFocus = focus;
   world.setHoveredPlot(focus && focus.type === 'plot' ? focus.plot.id : -1);
   const desc = describeFocus(focus);
@@ -1046,6 +1364,7 @@ function serializeState() {
       day: state.day, time: state.time, coins: state.coins, xp: state.xp, level: state.level,
       seeds: { ...state.seeds },
       inventory: { ...state.inventory },
+      fish: { ...state.fish },
       water: state.water,
       upgrades: { ...state.upgrades },
       animalCare: Object.fromEntries(ANIMALS.map((a) => {
@@ -1058,6 +1377,9 @@ function serializeState() {
       stats: { ...state.stats },
       settings: { ...state.settings },
       player: { x: player.x, z: player.z },
+      inside: !!state.inside,
+      radio: state.radio !== false,
+      enteredCottage: !!state.enteredCottage,
       plots: world.plots.map((p) => ({ state: p.state, crop: p.crop, progress: p.progress, moisture: p.moisture })),
     },
   };
@@ -1082,9 +1404,233 @@ function queueSave() {
 const gamepad = { x: 0, y: 0, run: false };
 let stepDist = 0;
 
+// ------------------------------------------------------------
+// Willow Pond fishing state machine
+// ------------------------------------------------------------
+const fishing = {
+  phase: 'idle', t: 0, dur: 0, biteDur: 2.2,
+  target: new THREE.Vector3(), from: new THREE.Vector3(), reelFrom: new THREE.Vector3(),
+  fish: null, rippleT: 0,
+};
+let fishingRodKick = 0;
+const _fishV1 = new THREE.Vector3();
+const _fishV2 = new THREE.Vector3();
+const _fishV3 = new THREE.Vector3();
+
+function rollFish() {
+  const lure = state.upgrades.lure ? 2 : 1;
+  const entries = FISH.map((f) => ({ f, w: f.weight * ((f.rarity === 'Rare' || f.rarity === 'Legendary') ? lure : 1) }));
+  const total = entries.reduce((sum, e) => sum + e.w, 0);
+  let r = Math.random() * total;
+  for (const e of entries) {
+    r -= e.w;
+    if (r <= 0) return e.f;
+  }
+  return FISH[0];
+}
+
+function fishingCancel(missed = false, quiet = true) {
+  if (fishing.phase === 'idle') return;
+  fishing.phase = 'idle';
+  fishing.t = 0;
+  fishing.fish = null;
+  fishingRig.setBobber(0, 0, 0, false);
+  fishingRig.hideLine();
+  if (missed) {
+    audio.fishMiss();
+    if (!quiet) toast('It got away…', { sub: 'Wait for the bobber to dip sharply, then reel in quickly.', icon: 'fish' });
+  }
+  if (!quiet) updateHint();
+}
+
+function startCast() {
+  if (fishing.phase !== 'idle' || state.tool !== 'fishing' || world.inside) return;
+  const P = LAYOUT.POND;
+  const dx = P.x - player.x, dz = P.z - player.z;
+  const d = Math.hypot(dx, dz) || 1;
+  const ux = (player.x - P.x) / d, uz = (player.z - P.z) / d;
+  const dropR = clamp(d - (2.15 + Math.random() * 1.25), 1.0, P.r * 0.72);
+  const side = (Math.random() - 0.5) * 0.95;
+  let tx = P.x + ux * dropR - uz * side;
+  let tz = P.z + uz * dropR + ux * side;
+  const rr = Math.hypot(tx - P.x, tz - P.z);
+  if (rr > P.r * 0.8) { tx = P.x + ((tx - P.x) / rr) * P.r * 0.8; tz = P.z + ((tz - P.z) / rr) * P.r * 0.8; }
+  fishing.target.set(tx, 0.105, tz);
+  fishing.fish = null;
+  fishing.phase = 'casting';
+  fishing.t = 0;
+  fishing.dur = 0.62;
+  fishing.rippleT = 0;
+  fishingRodKick = 1;
+  player.faceYaw = Math.atan2(dx, dz);
+  player.faceTimer = 0.9;
+  const tip = fishingRig.getRodTip(viewMode === 'body', _fishV1);
+  fishing.from.copy(tip);
+  fishingRig.setBobber(fishing.from.x, fishing.from.y, fishing.from.z, true);
+  audio.fishingCast();
+  updateHint();
+}
+
+function startReel() {
+  if (fishing.phase !== 'bite') return;
+  fishing.fish = rollFish();
+  fishing.phase = 'reeling';
+  fishing.t = 0;
+  fishing.dur = 0.82;
+  fishing.reelFrom.copy(fishing.target);
+  fishingRodKick = 1;
+  audio.splash(0.75);
+  updateHint();
+}
+
+function finishCatch() {
+  const def = fishing.fish;
+  fishingRig.setBobber(0, 0, 0, false);
+  fishingRig.hideLine();
+  if (def) {
+    state.fish[def.id] = (state.fish[def.id] || 0) + 1;
+    state.stats.fishCaught = (state.stats.fishCaught || 0) + 1;
+    fishingRig.playCatch(def, _fishV1.copy(fishing.target).setY(0.28));
+    audio.fishCatch(def.rarity);
+    const rare = def.rarity === 'Rare' || def.rarity === 'Legendary';
+    world.burst(rare ? 'magic' : 'water', fishing.target.x, 0.3, fishing.target.z, { n: rare ? 16 : 12, spread: 0.9 });
+    addXp(def.xp);
+    updateSeedsUI();
+    if (!elModalShop.classList.contains('hidden')) { shopCache = ''; renderShop(); }
+    toast(`${def.name} caught!`, {
+      sub: `${def.rarity} · ${def.size} · +${def.xp} XP · sells for ${def.sell} coins`,
+      icon: 'fish', tone: rare ? 'gold' : '',
+    });
+    queueSave();
+  }
+  fishing.phase = 'idle';
+  fishing.t = 0;
+  fishing.fish = null;
+  fishingRodKick = 1;
+  updateHint();
+  updateFocusUI();
+}
+
+function updateFishing(dt, time) {
+  fishingRodKick = damp(fishingRodKick, 0, 6, dt);
+  if (fishing.phase === 'idle') {
+    fishingRig.hideLine();
+    if (fishingRig.bobber.visible) fishingRig.setBobber(0, 0, 0, false);
+    return;
+  }
+  if (world.inside || state.tool !== 'fishing' || Math.hypot(player.x - LAYOUT.POND.x, player.z - LAYOUT.POND.z) > LAYOUT.POND.r + 2.35) {
+    fishingCancel(false, true);
+    return;
+  }
+  const ph = fishing.phase;
+  fishing.t += dt;
+  const tip = fishingRig.getRodTip(viewMode === 'body', _fishV1);
+  const bob = _fishV2;
+
+  if (ph === 'casting') {
+    const k = clamp(fishing.t / fishing.dur, 0, 1);
+    bob.lerpVectors(fishing.from, fishing.target, k);
+    bob.y = lerp(fishing.from.y, 0.105, k) + Math.sin(k * Math.PI) * 1.05;
+    fishingRig.setBobber(bob.x, bob.y, bob.z, true);
+    fishingRig.updateLine(tip, bob, 0.02, time);
+    if (k >= 1) {
+      fishing.phase = 'waiting';
+      fishing.t = 0;
+      fishing.dur = 1.8 + Math.random() * 2.6;
+      fishing.rippleT = 0;
+      audio.splash(0.55);
+      fishingRig.spawnRipple(fishing.target.x, fishing.target.z, 0.95, 1.45);
+      fishingRig.setBobber(fishing.target.x, 0.105, fishing.target.z, true);
+      updateHint();
+    }
+    return;
+  }
+
+  if (ph === 'waiting') {
+    fishing.rippleT -= dt;
+    const nib = Math.max(0, (fishing.t - (fishing.dur - 0.7)) / 0.7);
+    const nibble = nib > 0 ? Math.sin(time * 22) * 0.014 * nib : 0;
+    bob.set(
+      fishing.target.x + Math.sin(time * 1.7) * 0.015,
+      0.105 + Math.sin(time * 2.5) * 0.014 + nibble,
+      fishing.target.z + Math.cos(time * 1.3) * 0.015
+    );
+    fishingRig.setBobber(bob.x, bob.y, bob.z, true);
+    fishingRig.updateLine(tip, bob, 0.4, time);
+    if (fishing.rippleT <= 0) {
+      fishing.rippleT = 0.9 + Math.random() * 0.7;
+      fishingRig.spawnRipple(fishing.target.x, fishing.target.z, 0.42, 1.0);
+    }
+    if (fishing.t >= fishing.dur) {
+      fishing.phase = 'bite';
+      fishing.t = 0;
+      fishing.dur = fishing.biteDur;
+      fishingRodKick = 1;
+      audio.fishBite();
+      fishingRig.spawnRipple(fishing.target.x, fishing.target.z, 1.25, 1.0);
+      toast('A fish is biting!', { sub: hintFor('Press E now to reel it in!', 'Tap the action button to reel it in!'), icon: 'fish', tone: 'gold' });
+      updateHint();
+    }
+    return;
+  }
+
+  if (ph === 'bite') {
+    bob.set(
+      fishing.target.x + Math.sin(time * 24) * 0.045,
+      0.09 - Math.abs(Math.sin(time * 16)) * 0.075,
+      fishing.target.z + Math.cos(time * 21) * 0.045
+    );
+    fishingRig.setBobber(bob.x, bob.y, bob.z, true);
+    fishingRig.updateLine(tip, bob, 0.12, time);
+    fishing.rippleT -= dt;
+    if (fishing.rippleT <= 0) {
+      fishing.rippleT = 0.22;
+      fishingRig.spawnRipple(fishing.target.x, fishing.target.z, 0.9 + Math.random() * 0.35, 0.9);
+    }
+    if (fishing.t >= fishing.dur) {
+      fishingCancel(true, false);
+      updateFocusUI();
+    }
+    return;
+  }
+
+  if (ph === 'reeling') {
+    const k = clamp(fishing.t / fishing.dur, 0, 1);
+    const dx = fishing.target.x - player.x, dz = fishing.target.z - player.z;
+    const dl = Math.hypot(dx, dz) || 1;
+    const endX = player.x + (dx / dl) * 0.85;
+    const endZ = player.z + (dz / dl) * 0.85;
+    const endY = player.y + 0.75;
+    bob.lerpVectors(fishing.reelFrom, _fishV3.set(endX, endY, endZ), k);
+    bob.y += Math.sin(k * Math.PI) * 0.35;
+    fishingRig.setBobber(bob.x, bob.y, bob.z, true);
+    fishingRig.updateLine(tip, bob, 0.05 * (1 - k), time);
+    if (k >= 1) finishCatch();
+  }
+}
+
 function describeFocus(focus) {
   if (!focus) return null;
   const tool = state.tool;
+  if (focus.type === 'interior') {
+    const spot = focus.spot, pos = spot.pos || [spot.x, 1.3, spot.z];
+    switch (spot.id) {
+      case 'bed':
+        return { name: spot.name, status: (state.time >= 20 || state.time < 5) ? 'Soft and warm · lamps glowing' : 'Fresh sheets & a patchwork quilt', action: 'Sleep until morning', icon: 'moon', pos, usable: true };
+      case 'fire':
+        return { name: spot.name, status: 'A cozy crackling fire', action: 'Warm up by the hearth', icon: 'flame', pos, usable: true };
+      case 'radio':
+        return { name: spot.name, status: state.radio ? 'Playing a gentle tune' : 'Switched off', action: state.radio ? 'Switch off the radio' : 'Switch on the radio', icon: 'radio', pos, usable: true };
+      case 'door':
+        return { name: spot.name, status: 'Back to the farmyard', action: 'Step outside', icon: 'home', pos, usable: true };
+      case 'kettle':
+        return { name: spot.name, status: 'Steaming gently on the stove', action: 'Pour a warm cup', icon: 'cup', pos, usable: true };
+      case 'shelf':
+        return { name: spot.name, status: 'Journals, almanacs & pond notes', action: 'Open farm journal', icon: 'book', pos, usable: true };
+      default:
+        return { name: spot.name, status: 'A cozy corner of home', action: 'Take a look', icon: 'home', pos, usable: true };
+    }
+  }
   if (focus.type === 'animal') {
     const a = focus.animal, def = a.def, g = GOODS[def.product];
     const st = animalState(def.id);
@@ -1125,19 +1671,31 @@ function describeFocus(focus) {
   }
   const s = focus.station;
   if (s.id === 'home') {
-    return { name: s.name, status: (state.time >= 18.5 || state.time < 5) ? 'Lights are on' : 'Warm & cozy', action: 'Rest until morning', icon: 'home', pos: [s.x, 1.9, s.z], usable: true };
+    return { name: s.name, status: (state.time >= 18.5 || state.time < 5) ? 'Lights are on · door is open' : 'Blue door · warm & cozy inside', action: 'Step inside', icon: 'home', pos: [s.x, 1.9, s.z], usable: true };
   }
   if (s.id === 'stand') {
     const total = crateTotal();
     const status = total > 0 ? `Your crate: ${total} coins` : 'Open for trade';
     return { name: s.name, status, action: 'Browse the farm stand', icon: 'bag', pos: [s.x, 2.1, s.z], usable: true };
   }
+  if (s.id === 'pond' && tool === 'fishing') {
+    const pos = [s.x, 1.15, s.z];
+    if (fishing.phase === 'idle') {
+      const n = fishTotal();
+      return { name: 'Willow Pond', status: `Quiet water · five fish species${n ? ` · ${n} in crate` : ''}`, action: 'Cast fishing line', icon: 'rod', pos, usable: true };
+    }
+    if (fishing.phase === 'casting') return { name: 'Willow Pond', status: 'Casting the line…', action: '', icon: 'rod', pos };
+    if (fishing.phase === 'waiting') return { name: 'Willow Pond', status: 'Watching the bobber…', action: 'Reel in line', icon: 'rod', pos, usable: true };
+    if (fishing.phase === 'bite') return { name: 'Willow Pond', status: 'A fish is biting!', action: 'Reel it in!', icon: 'fish', pos, usable: true };
+    if (fishing.phase === 'reeling') return { name: 'Willow Pond', status: 'Reeling it in…', action: '', icon: 'fish', pos };
+  }
   if (s.id === 'well' || s.id === 'pond') {
     const full = state.water >= maxWater();
     const nm = s.id === 'well' ? 'Old Stone Well' : 'Willow Pond';
     const pos = [s.x, s.id === 'well' ? 1.95 : 1.1, s.z];
-    if (full) return { name: nm, status: `Can is full · ${state.water}/${maxWater()}`, action: '', icon: 'water', pos, blocked: 'canFull' };
-    return { name: nm, status: `Refill can · ${state.water}/${maxWater()}`, action: s.id === 'well' ? 'Refill watering can' : 'Fill at the pond', icon: 'water', pos, usable: true };
+    const fishTip = s.id === 'pond' && tool !== 'fishing' ? ' · hold rod (6) to fish' : '';
+    if (full) return { name: nm, status: `Can is full · ${state.water}/${maxWater()}${fishTip}`, action: '', icon: 'water', pos, blocked: 'canFull' };
+    return { name: nm, status: `Refill can · ${state.water}/${maxWater()}${fishTip}`, action: s.id === 'well' ? 'Refill watering can' : 'Fill at the pond', icon: 'water', pos, usable: true };
   }
   return null;
 }
@@ -1187,6 +1745,50 @@ function performAction(desc, focus) {
     player.faceYaw = Math.atan2(tx - player.x, tz - player.z);
     player.faceTimer = 0.6;
   };
+  if (focus.type === 'interior') {
+    const id = focus.spot.id;
+    if (id === 'bed') { fishingCancel(false, true); restUntilMorning(); return; }
+    if (id === 'fire') {
+      audio.hearth();
+      world.burst('magic', -3.4, 0.95, LAYOUT.INTERIOR.z + 0.4, { n: 6, spread: 0.5 });
+      const lines = [
+        'The hearth crackles and fills the room with golden warmth.',
+        'A log shifts in the grate — the cottage feels like a hug.',
+        'Toasty toes, warm hands, and nowhere else to be.',
+      ];
+      toast('Warmed by the hearth', { sub: lines[Math.floor(Math.random() * lines.length)], icon: 'flame', tone: 'gold' });
+      return;
+    }
+    if (id === 'radio') {
+      state.radio = !state.radio;
+      world.setRadio(state.radio);
+      audio.radio(state.radio);
+      queueSave();
+      toast(state.radio ? 'Radio switched on' : 'Radio switched off', {
+        sub: state.radio ? 'A soft little tune floats around the cottage.' : 'Quiet again — just the fire and the kettle.',
+        icon: 'radio',
+      });
+      updateFocusUI();
+      return;
+    }
+    if (id === 'door') { exitCottage(); return; }
+    if (id === 'kettle') {
+      audio.tea();
+      const lines = [
+        'Chamomile and honey — the perfect cup for a farm morning.',
+        'A warm cup curls steam into the air. Take a slow sip.',
+        'Kettle tea tastes better when the fire is crackling.',
+      ];
+      toast('A warm cup of tea', { sub: lines[Math.floor(Math.random() * lines.length)], icon: 'cup' });
+      return;
+    }
+    if (id === 'shelf') {
+      openMenu();
+      setMenuTab('journal');
+      return;
+    }
+    return;
+  }
   if (focus.type === 'animal') {
     const a = focus.animal, def = a.def, g = GOODS[def.product];
     const st = animalState(def.id);
@@ -1284,8 +1886,20 @@ function performAction(desc, focus) {
     }
   } else if (focus.type === 'station') {
     const s = focus.station;
-    if (s.id === 'home') { restUntilMorning(); return; }
+    if (s.id === 'home') { enterCottage(); return; }
     if (s.id === 'stand') { openShop(); return; }
+    if (s.id === 'pond' && state.tool === 'fishing') {
+      if (fishing.phase === 'idle') { startCast(); return; }
+      if (fishing.phase === 'bite') { startReel(); return; }
+      if (fishing.phase === 'waiting') {
+        fishingCancel(false, true);
+        audio.splash(0.32);
+        toast('Line reeled in', { sub: 'Cast again whenever the water calls.', icon: 'rod' });
+        updateHint();
+        return;
+      }
+      return;
+    }
     if (s.id === 'well' || s.id === 'pond') {
       state.water = maxWater();
       audio.refill();
@@ -1302,12 +1916,12 @@ function performAction(desc, focus) {
 function doAction() {
   if (mode !== 'playing' || isPaused()) return;
   if (actionCooldown > 0.001) return;
-  const focus = world.findFocus(player);
+  const focus = findPlayerFocus();
   const desc = describeFocus(focus);
   currentFocus = focus; currentDesc = desc;
   if (desc && desc.usable) {
     performAction(desc, focus);
-  } else if (desc) {
+  } else if (desc && desc.blocked) {
     actionCooldown = 0.55;
     explainBlocked(desc);
   }
@@ -1361,6 +1975,7 @@ function addXp(amount) {
 // ------------------------------------------------------------
 function selectTool(key) {
   if (!TOOLS.includes(key) || state.tool === key) return;
+  if (state.tool === 'fishing' && key !== 'fishing') fishingCancel(false, true);
   state.tool = key;
   updateToolUI();
   audio.uiClick();
@@ -1467,12 +2082,14 @@ function sellHarvest() {
   let count = 0;
   for (const k of CROP_KEYS) { count += state.inventory[k] || 0; state.inventory[k] = 0; }
   for (const k of GOODS_KEYS) { count += state.inventory[k] || 0; state.inventory[k] = 0; }
+  for (const f of FISH) { count += (state.fish && state.fish[f.id]) || 0; if (state.fish) state.fish[f.id] = 0; }
   state.coins += total;
   state.stats.earned += total;
   state.stats.sold += count;
   audio.coins(Math.min(8, Math.max(2, Math.round(count / 2))));
   shopCache = '';
   updateCoins(true);
+  updateSeedsUI();
   renderShop();
   addXp(4);
   updateHint();
@@ -1499,7 +2116,7 @@ function closeTopModal() {
   else if (!elModalMenu.classList.contains('hidden')) closeModalEl(elModalMenu, true);
 }
 function openMenu() {
-  if (mode !== 'playing' || sleeping) return;
+  if (mode !== 'playing' || sleeping || transitioning) return;
   if (!elModalShop.classList.contains('hidden')) closeModalEl(elModalShop, false);
   renderMenu();
   setMenuTab('settings');
@@ -1511,7 +2128,7 @@ function openMenu() {
   resetJoy();
 }
 function openShop() {
-  if (mode !== 'playing' || sleeping) return;
+  if (mode !== 'playing' || sleeping || transitioning) return;
   shopCache = '';
   renderShop();
   setShopTab(activeShopTab);
@@ -1555,19 +2172,28 @@ function applyTimeIfNeeded(force = false) {
 
 function resetFarm() {
   clearTimeout(resetArmedTimer);
+  cancelSceneTransition();
+  for (const id of sleepTimers) clearTimeout(id);
+  sleepTimers.length = 0;
   const keepSettings = { ...state.settings };
   try { localStorage.removeItem(SAVE_KEY); } catch (err) { /* ignore */ }
   state = freshState();
   state.settings = keepSettings;
+  viewMode = state.settings.view === 'third' ? 'third' : 'body';
+  hasEnteredCottage = false;
   resetPlotsWild();
   syncAnimalReady();
+  world.setInterior(false);
+  world.setRadio(true);
+  fishingCancel(false, true);
+  fishingRig.reset();
   player.x = LAYOUT.START.x; player.z = LAYOUT.START.z;
   player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
   player.heading = Math.PI;
+  world.resolve(player, 0.42);
   player.y = world.heightAt(player.x, player.z);
-  cam.yaw = 0; cam.pitch = 0.3; cam.dist = 8.4;
-  cam.tx = player.x; cam.tz = player.z; cam.ty = player.y + 1.35;
-  playerModel.root.visible = mode === 'playing';
+  cam.yaw = 0; cam.pitch = viewMode === 'body' ? 0.06 : 0.32; cam.dist = 8.4;
+  cam.tx = player.x; cam.tz = player.z; cam.ty = player.y + (viewMode === 'body' ? BODY_EYE : 1.35);
   playerModel.root.position.set(player.x, player.y, player.z);
   playerModel.root.rotation.y = player.heading;
   actionTimer = 0; actionCooldown = 0; stepDist = 0; animAmp = 0; movePhase = 0;
@@ -1576,8 +2202,10 @@ function resetFarm() {
   elSleepOverlay.setAttribute('aria-hidden', 'true');
   clockCache = { key: '', pct: -1, weather: '' };
   questCache = ''; hintCache = ''; shopCache = ''; labelCache = ''; actionCache = '';
+  updateHeldToolModel();
   updateAllHUD();
-  if (mode === 'playing') snapCamera();
+  if (mode === 'playing') { snapCamera(); updateFocusUI(); }
+  lastAppliedHour = -999;
   applyTimeIfNeeded(true);
   saveNow();
   hasSave = true;
@@ -1587,8 +2215,9 @@ function resetFarm() {
 
 const sleepTimers = [];
 function restUntilMorning() {
-  if (sleeping || mode !== 'playing') return;
+  if (sleeping || transitioning || mode !== 'playing') return;
   sleeping = true;
+  fishingCancel(false, true);
   player.vx = 0; player.vz = 0; player.speed = 0;
   clearFocusUI();
   setWorldLabel(null);
@@ -1648,24 +2277,55 @@ function advanceDay() {
 // ------------------------------------------------------------
 const cam = { yaw: 0, pitch: 0.3, dist: 8.4, tx: player.x, ty: 1.35, tz: player.z };
 const titleCam = { t: 0 };
+const BODY_EYE = 1.57;
 
 function updateGameCamera(dt, snap = false) {
-  const k = snap ? 1 : 1 - Math.exp(-10 * dt);
+  const k = snap ? 1 : 1 - Math.exp(-14 * dt);
   cam.tx += (player.x - cam.tx) * k;
   cam.tz += (player.z - cam.tz) * k;
+
+  if (viewMode === 'body') {
+    // First-person body-cam: the camera sits at eye height and looks along
+    // the same yaw the movement code uses. Positive cam.pitch looks down.
+    const bob = Math.sin(movePhase * 2) * 0.018 * Math.min(1, animAmp);
+    const eyeY = player.y + BODY_EYE + bob;
+    cam.ty += (eyeY - cam.ty) * (snap ? 1 : 1 - Math.exp(-20 * dt));
+    const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
+    camera.position.set(cam.tx, cam.ty, cam.tz);
+    camera.lookAt(
+      cam.tx - Math.sin(cam.yaw) * cp,
+      cam.ty - sp,
+      cam.tz - Math.cos(cam.yaw) * cp,
+    );
+    camera.updateMatrixWorld(true);
+    return;
+  }
+
   cam.ty += (player.y + 1.35 - cam.ty) * k;
   const cp = Math.cos(cam.pitch), sp = Math.sin(cam.pitch);
-  const px = cam.tx + Math.sin(cam.yaw) * cp * cam.dist;
-  const pz = cam.tz + Math.cos(cam.yaw) * cp * cam.dist;
-  let py = cam.ty + sp * cam.dist;
-  const minY = world.heightAt(px, pz) + 0.5;
-  if (py < minY) py = minY;
+  const dist = world.inside ? Math.min(cam.dist, 4.2) : cam.dist;
+  let px = cam.tx + Math.sin(cam.yaw) * cp * dist;
+  let pz = cam.tz + Math.cos(cam.yaw) * cp * dist;
+  let py = cam.ty + sp * dist;
+  if (world.inside) {
+    // Keep the classic orbit camera inside the cottage walls so it never
+    // peeks through the exterior of the room.
+    const I = LAYOUT.INTERIOR;
+    px = clamp(px, I.minX + 0.26, I.maxX - 0.26);
+    pz = clamp(pz, I.minZ + 0.26, I.maxZ - 0.26);
+    py = clamp(py, I.floorY + 0.42, I.floorY + 2.82);
+  } else {
+    const minY = world.heightAt(px, pz) + 0.5;
+    if (py < minY) py = minY;
+  }
   camera.position.set(px, py, pz);
   camera.lookAt(cam.tx, cam.ty, cam.tz);
+  camera.updateMatrixWorld(true);
 }
 
 function snapCamera() {
-  cam.tx = player.x; cam.tz = player.z; cam.ty = player.y + 1.35;
+  cam.tx = player.x; cam.tz = player.z;
+  cam.ty = player.y + (viewMode === 'body' ? BODY_EYE : 1.35);
   updateGameCamera(0, true);
 }
 
@@ -1829,6 +2489,7 @@ function updatePlayer(dt) {
 
 function startGame() {
   if (mode !== 'title') return;
+  cancelSceneTransition();
   mode = 'playing';
   try {
     audio.setEnabled(!!state.settings.sound);
@@ -1848,49 +2509,80 @@ function startGame() {
   elQuestToggle.setAttribute('aria-expanded', String(!compactLayout));
   elSleepOverlay.classList.remove('show');
   elSleepOverlay.setAttribute('aria-hidden', 'true');
+  if (elSceneFade) elSceneFade.classList.remove('show');
   sleeping = false;
-  player.x = state.player.x; player.z = state.player.z;
+  viewMode = state.settings.view === 'third' ? 'third' : 'body';
+  hasEnteredCottage = !!state.enteredCottage;
+  world.setInterior(!!state.inside);
+  world.setRadio(state.radio !== false);
+  fishing.phase = 'idle'; fishing.t = 0; fishing.fish = null;
+  fishingRig.reset();
+  const I = LAYOUT.INTERIOR;
+  if (state.inside) {
+    player.x = clamp(state.player.x, I.minX + 0.45, I.maxX - 0.45);
+    player.z = clamp(state.player.z, I.minZ + 0.45, I.maxZ - 0.45);
+  } else {
+    player.x = state.player.x; player.z = state.player.z;
+  }
   world.resolve(player, 0.42);
   player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
   player.y = world.heightAt(player.x, player.z);
-  player.heading = Math.PI;
-  cam.yaw = 0; cam.pitch = 0.3; cam.dist = 8.4;
-  playerModel.root.visible = true;
-  updateHeldToolModel();
+  cam.yaw = state.inside ? I.entry.yaw : 0;
+  player.heading = cam.yaw + Math.PI;
+  cam.pitch = viewMode === 'body' ? 0.06 : 0.32;
+  cam.dist = state.inside ? Math.min(8.4, 4.2) : 8.4;
+  cam.tx = player.x; cam.tz = player.z;
+  cam.ty = player.y + (viewMode === 'body' ? BODY_EYE : 1.35);
+  playerModel.root.position.set(player.x, player.y, player.z);
+  playerModel.root.rotation.y = player.heading;
   actionTimer = 0; actionCooldown = 0; stepDist = 0; animAmp = 0; movePhase = 0;
   clockCache = { key: '', pct: -1, weather: '' };
   shopCache = ''; questCache = ''; hintCache = ''; labelCache = ''; actionCache = '';
+  updateHeldToolModel();
+  refreshViewVisibility();
   snapCamera();
+  lastAppliedHour = -999;
   applyTimeIfNeeded(true);
   updateAllHUD();
   updateFocusUI();
   const welcomeBack = hasSave;
   saveNow();
   toast(welcomeBack ? 'Welcome back to ReFarm' : 'Welcome to ReFarm', {
-    sub: welcomeBack ? `Day ${state.day} · ${state.coins} coins in your pocket` : 'Start by tilling a wild bed with your hoe.',
+    sub: welcomeBack
+      ? (state.inside ? `Day ${state.day} · home at Rosewood Cottage` : `Day ${state.day} · ${state.coins} coins in your pocket`)
+      : 'Start by tilling a wild bed with your hoe.',
     icon: 'leaf', tone: 'gold',
   });
 }
 
 function goTitle() {
-  if (mode !== 'playing') return;
+  if (mode !== 'playing' || transitioning) return;
+  fishingCancel(false, true);
+  fishingRig.hideCatch();
   state.player.x = player.x;
   state.player.z = player.z;
   closeModalEl(elModalShop, false);
   closeModalEl(elModalMenu, false);
   saveNow();
+  cancelSceneTransition();
   mode = 'title';
+  // The title backdrop always shows the farm meadow, even when the save
+  // resumes inside Rosewood Cottage.
+  world.setInterior(false);
+  world.setRadio(state.radio !== false);
   elHud.classList.add('hidden');
   elTitle.classList.remove('hidden');
   clearFocusUI();
   setWorldLabel(null);
-  playerModel.root.visible = false;
+  refreshViewVisibility();
   keys.clear();
   resetJoy();
   audio.uiClick();
   updateTitleScreen();
   clockCache = { key: '', pct: -1, weather: '' };
+  lastAppliedHour = -999;
   applyTimeIfNeeded(true);
+  updateTitleCamera(0);
 }
 
 // ------------------------------------------------------------
@@ -1902,7 +2594,7 @@ window.addEventListener('keydown', (e) => {
   const tag = e.target && e.target.tagName;
   if (tag === 'INPUT' || tag === 'TEXTAREA') return;
   if (e.code === 'Escape') {
-    if (mode === 'playing' && !sleeping) {
+    if (mode === 'playing' && !sleeping && !transitioning) {
       if (!elModalShop.classList.contains('hidden') || !elModalMenu.classList.contains('hidden')) closeTopModal();
       else openMenu();
       e.preventDefault();
@@ -1913,13 +2605,14 @@ window.addEventListener('keydown', (e) => {
     if (e.code === 'Enter' || e.code === 'Space') { e.preventDefault(); startGame(); }
     return;
   }
-  if (mode !== 'playing' || sleeping) return;
+  if (mode !== 'playing' || sleeping || transitioning) return;
   if (!elModalShop.classList.contains('hidden') || !elModalMenu.classList.contains('hidden')) return;
   if (e.code === 'ArrowUp' || e.code === 'ArrowDown' || e.code === 'ArrowLeft' || e.code === 'ArrowRight' || e.code === 'Space' || e.code === 'Tab') e.preventDefault();
-  const digit = /^(?:Digit|Numpad)([1-5])$/.exec(e.code);
+  const digit = /^(?:Digit|Numpad)([1-6])$/.exec(e.code);
   if (digit) { selectTool(TOOLS[Number(digit[1]) - 1]); e.preventDefault(); return; }
   if (e.code === 'KeyE' || e.code === 'Enter') { if (!e.repeat) doAction(); e.preventDefault(); return; }
   if (e.code === 'KeyQ' || e.code === 'Tab') { if (!e.repeat) cycleTool(e.shiftKey ? -1 : 1); e.preventDefault(); return; }
+  if (e.code === 'KeyV') { if (!e.repeat) toggleView(); e.preventDefault(); return; }
   if (e.code === 'KeyP' || e.code === 'KeyM') { if (!e.repeat) openMenu(); e.preventDefault(); return; }
   keys.add(e.code);
 });
@@ -2025,10 +2718,11 @@ canvas.addEventListener('pointermove', (e) => {
     camDrag.x = e.clientX;
     camDrag.y = e.clientY;
     cam.yaw -= dx * 0.0048;
-    cam.pitch = clamp(cam.pitch + dy * 0.0036, 0.06, 0.92);
+    if (viewMode === 'body') cam.pitch = clamp(cam.pitch + dy * 0.0038, -1.0, 1.12);
+    else cam.pitch = clamp(cam.pitch + dy * 0.0036, 0.06, 0.92);
   } else if (activePointers.size === 2 && pinchStart) {
     const d = pointerDistance();
-    cam.dist = clamp(cam.dist * (pinchStart / d), 4.6, 13);
+    if (viewMode !== 'body') cam.dist = clamp(cam.dist * (pinchStart / d), 4.6, 13);
     pinchStart = d;
   }
 });
@@ -2038,7 +2732,7 @@ canvas.addEventListener('lostpointercapture', (e) => { if (activePointers.has(e.
 canvas.addEventListener('wheel', (e) => {
   if (mode !== 'playing' || isPaused()) return;
   e.preventDefault();
-  cam.dist = clamp(cam.dist + e.deltaY * 0.0045, 4.6, 13);
+  if (viewMode !== 'body') cam.dist = clamp(cam.dist + e.deltaY * 0.0045, 4.6, 13);
 }, { passive: false });
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 
@@ -2068,7 +2762,7 @@ function pollGamepad() {
     if (a < 0.2) return 0;
     return Math.sign(v) * ((a - 0.2) / 0.8);
   };
-  const aEdge = edge(0), bEdge = edge(1), lbEdge = edge(4), rbEdge = edge(5), startEdge = edge(9);
+  const aEdge = edge(0), bEdge = edge(1), yEdge = edge(3), lbEdge = edge(4), rbEdge = edge(5), startEdge = edge(9);
   const upEdge = edge(12), downEdge = edge(13), leftEdge = edge(14), rightEdge = edge(15);
   if (mode === 'title') { if (aEdge || startEdge) startGame(); return; }
   if (mode !== 'playing' || sleeping) return;
@@ -2103,7 +2797,9 @@ function pollGamepad() {
     }
     return;
   }
+  if (transitioning) return;
   if (aEdge) doAction();
+  if (yEdge) toggleView();
   if (bEdge || startEdge) openMenu();
   if (lbEdge) cycleTool(-1);
   if (rbEdge) cycleTool(1);
@@ -2174,7 +2870,8 @@ elBtnSound.addEventListener('click', () => {
   if (state.settings.sound) audio.uiClick();
   queueSave();
 });
-elBtnMenu.addEventListener('click', () => { if (mode === 'playing' && !sleeping) openMenu(); });
+elBtnMenu.addEventListener('click', () => { if (mode === 'playing' && !sleeping && !transitioning) openMenu(); });
+if (elBtnView) elBtnView.addEventListener('click', () => toggleView());
 elQuestToggle.addEventListener('click', () => {
   const collapsed = elQuestCard.classList.toggle('collapsed');
   elQuestToggle.setAttribute('aria-expanded', String(!collapsed));
@@ -2278,6 +2975,8 @@ function frame(now) {
   }
 
   updateGameCamera(dt);
+  if (!paused && !sleeping) updateFishing(dt, visualTime);
+  fishingRig.update(simDt, visualTime, camera, fishingRodKick);
 
   if (!paused && !sleeping) {
     updateFocusUI();
@@ -2305,17 +3004,31 @@ function frame(now) {
 hydrateState(savedRaw ? savedRaw.state : null);
 syncAnimalReady();
 applyQuality(state.settings.quality);
+viewMode = state.settings.view === 'third' ? 'third' : 'body';
+hasEnteredCottage = !!state.enteredCottage;
+world.setInterior(false);
+world.setRadio(state.radio !== false);
 
 player.x = state.player.x;
 player.z = state.player.z;
-world.resolve(player, 0.42);
-player.y = world.heightAt(player.x, player.z);
+if (state.inside) {
+  // The title backdrop stays outside, so keep the saved interior position
+  // untouched until startGame() switches the world inside.
+  const I = LAYOUT.INTERIOR;
+  player.x = clamp(player.x, I.minX + 0.45, I.maxX - 0.45);
+  player.z = clamp(player.z, I.minZ + 0.45, I.maxZ - 0.45);
+  player.y = I.floorY;
+} else {
+  world.resolve(player, 0.42);
+  player.y = world.heightAt(player.x, player.z);
+}
+player.heading = Math.PI;
 playerModel.root.position.set(player.x, player.y, player.z);
 playerModel.root.rotation.y = player.heading;
-playerModel.root.visible = false;
 updateHeldToolModel();
 updateAllHUD();
 updateTitleScreen();
+lastAppliedHour = -999;
 applyTimeIfNeeded(true);
 updateTitleCamera(0);
 renderer.render(scene, camera);
@@ -2329,9 +3042,13 @@ if (import.meta.env.DEV) {
     player, world, cam, audio,
     get mode() { return mode; },
     get sleeping() { return sleeping; },
+    get transitioning() { return transitioning; },
+    get viewMode() { return viewMode; },
     get cooldown() { return actionCooldown; },
     get renderInfo() { const r = renderer.info.render; return { calls: r.calls, triangles: r.triangles }; },
     act: doAction, start: startGame, openShop, openMenu, restUntilMorning,
+    enterCottage, exitCottage, toggleView, fishing, fishingRig, camera,
+    findFocus: () => findPlayerFocus(),
   };
 }
 
