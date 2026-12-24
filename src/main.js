@@ -8,7 +8,7 @@ import './style.css';
 import * as THREE from 'three';
 import { createWorld } from './world.js';
 import { AudioEngine } from './audio.js';
-import { LAYOUT, CROPS, TOOLS } from './layout.js';
+import { LAYOUT, CROPS, TOOLS, GOODS, ANIMALS } from './layout.js';
 
 // ------------------------------------------------------------
 // Tiny helpers
@@ -48,7 +48,50 @@ const UPGRADES = [
   { id: 'can', name: 'Copper Watering Can', desc: 'Holds 4 more splashes of water.', icon: 'water', maxLevel: 2, cost: (lvl) => 70 + lvl * 50 },
   { id: 'boots', name: 'Springy Garden Boots', desc: 'Walk 15% faster around the farm.', icon: 'sparkle', maxLevel: 1, cost: () => 55 },
   { id: 'basket', name: 'Woven Harvest Basket', desc: 'Every harvest gives +1 extra crop.', icon: 'bag', maxLevel: 1, cost: () => 95 },
+  { id: 'satchel', name: 'Forager Satchel', desc: 'Animal goodies sell for 30% more coins.', icon: 'egg', maxLevel: 1, cost: () => 115 },
 ];
+
+// Animal care shelf — treats are a reusable treat, cozy nest is a comfort upgrade.
+const CARE = [
+  { id: 'treats', name: 'Bag of Farm Treats', icon: 'treat', tone: 'treat', cost: 16, desc: 'A crunchy snack that makes every resting friend ready to share right now.' },
+  { id: 'cozy', name: 'Deep Straw Nest', icon: 'home', tone: 'compost', cost: 70, maxLevel: 1, upgrade: true, desc: 'Cozy naps help friends share eggs, wool & feathers 30% sooner.' },
+];
+
+const ANIMAL_COOLDOWN = { egg: 24, wool: 52, feather: 32 };
+const ANIMAL_XP = { egg: 3, wool: 7, feather: 2 };
+const CROP_KEYS = ['wheat', 'carrot', 'pumpkin'];
+const GOODS_KEYS = Object.keys(GOODS);
+const LEVEL_TITLES = ['Sprouting Farmer', 'Seed Keeper', 'Field Tender', 'Harvest Hand', 'Meadow Steward', 'Homestead Heart', 'Golden Harvester'];
+
+function levelTitle(level) {
+  if (level <= LEVEL_TITLES.length) return LEVEL_TITLES[Math.max(0, level - 1)];
+  return 'Country Legend';
+}
+function createAnimalStates() {
+  const out = {};
+  ANIMALS.forEach((a, i) => {
+    out[a.id] = i < 3 ? { ready: true, t: 0 } : { ready: false, t: 10 + i * 4 };
+  });
+  return out;
+}
+function animalState(id) {
+  if (!state.animals) state.animals = createAnimalStates();
+  if (!state.animals[id]) state.animals[id] = { ready: false, t: ANIMAL_COOLDOWN[(ANIMALS.find((a) => a.id === id) || {}).product] || 24 };
+  return state.animals[id];
+}
+function animalCooldown(product) {
+  return (ANIMAL_COOLDOWN[product] || 24) * (state.upgrades.cozy ? 0.7 : 1);
+}
+function goodSell(key) {
+  const base = GOODS[key] ? GOODS[key].sell : 0;
+  return Math.round(base * (state.upgrades.satchel ? 1.3 : 1));
+}
+function syncAnimalReady() {
+  for (const a of world.animals) {
+    const st = animalState(a.def.id);
+    world.setAnimalReady(a.def.id, !!st.ready);
+  }
+}
 
 const QUEST_POOL = [
   { type: 'till', targets: [2, 3], rewards: [12, 16], text: (n) => `Till ${n} wild beds` },
@@ -97,7 +140,9 @@ function xpNeeded(level) { return 36 + (level - 1) * 28; }
 function maxWater() { return 8 + 4 * (state.upgrades.can || 0); }
 function speedMul() { return 1 + (state.upgrades.boots ? 0.15 : 0); }
 function crateTotal() {
-  return ['wheat', 'carrot', 'pumpkin'].reduce((sum, k) => sum + (state.inventory[k] || 0) * CROPS[k].sell, 0);
+  let sum = CROP_KEYS.reduce((acc, k) => acc + (state.inventory[k] || 0) * CROPS[k].sell, 0);
+  for (const k of GOODS_KEYS) sum += (state.inventory[k] || 0) * goodSell(k);
+  return sum;
 }
 
 function freshState() {
@@ -105,13 +150,14 @@ function freshState() {
     day: 1, time: 8.25,
     coins: 60, xp: 0, level: 1,
     seeds: { wheat: 6, carrot: 4, pumpkin: 2 },
-    inventory: { wheat: 0, carrot: 0, pumpkin: 0 },
+    inventory: { wheat: 0, carrot: 0, pumpkin: 0, egg: 0, wool: 0, feather: 0 },
     water: 8,
-    upgrades: { can: 0, boots: 0, basket: 0 },
+    upgrades: { can: 0, boots: 0, basket: 0, satchel: 0, cozy: 0 },
     tool: 'hoe',
+    animals: createAnimalStates(),
     daily: { till: 0, sow: 0, water: 0, harvest: 0 },
     quests: makeQuests(1),
-    stats: { harvested: 0, sold: 0, earned: 0, tilled: 0, planted: 0, watered: 0 },
+    stats: { harvested: 0, sold: 0, earned: 0, tilled: 0, planted: 0, watered: 0, goodies: 0 },
     settings: { sound: true, music: true, quality: 'auto' },
     player: { x: LAYOUT.START.x, z: LAYOUT.START.z },
   };
@@ -214,6 +260,14 @@ const elToggleSound = $('#toggle-sound');
 const elToggleMusic = $('#toggle-music');
 const elQualitySeg = $('#quality-seg');
 const elMenuStats = $('#menu-stats');
+const elMenuChips = $('#menu-chips');
+const elMenuLevelBadge = $('#menu-level-badge');
+const elMenuLevelTitle = $('#menu-level-title');
+const elMenuLevelSub = $('#menu-level-sub');
+const elMenuXpFill = $('#menu-xp-fill');
+const elMenuFriends = $('#menu-friends');
+const elMenuFriendsNote = $('#menu-friends-note');
+const elCareList = $('#care-list');
 const elBtnToTitle = $('#btn-to-title');
 const elBtnReset = $('#btn-reset');
 const elBtnResume = $('#btn-resume');
@@ -530,8 +584,23 @@ function hydrateState(d) {
   for (const k of Object.keys(invNum)) st.inventory[k] = Math.floor(num(d.inventory && d.inventory[k], invNum[k], 0, 99999));
   for (const k of Object.keys(upgNum)) st.upgrades[k] = Math.floor(num(d.upgrades && d.upgrades[k], upgNum[k], 0, 2));
   st.upgrades.can = Math.min(2, st.upgrades.can); st.upgrades.boots = Math.min(1, st.upgrades.boots); st.upgrades.basket = Math.min(1, st.upgrades.basket);
+  st.upgrades.satchel = Math.min(1, st.upgrades.satchel); st.upgrades.cozy = Math.min(1, st.upgrades.cozy);
   for (const k of Object.keys(statNum)) st.stats[k] = Math.floor(num(d.stats && d.stats[k], statNum[k], 0, 99999999));
   for (const k of Object.keys(dailyNum)) st.daily[k] = Math.floor(num(d.daily && d.daily[k], 0, 0, 99999));
+  st.animals = createAnimalStates();
+  const savedAnimals = d.animalCare && typeof d.animalCare === 'object' ? d.animalCare : (d.animals && typeof d.animals === 'object' ? d.animals : null);
+  if (savedAnimals) {
+    ANIMALS.forEach((a, i) => {
+      const saved = savedAnimals[a.id];
+      if (saved && typeof saved === 'object') {
+        const ready = saved.ready !== false;
+        const t = ready ? 0 : Math.max(0, num(saved.t, ANIMAL_COOLDOWN[a.product] || 24, 0, 9999));
+        st.animals[a.id] = ready || t <= 0 ? { ready: true, t: 0 } : { ready: false, t };
+      } else {
+        st.animals[a.id] = i < 3 ? { ready: true, t: 0 } : { ready: false, t: 10 + i * 4 };
+      }
+    });
+  }
   st.tool = TOOLS.includes(d.tool) ? d.tool : 'hoe';
   st.settings = {
     sound: d.settings ? d.settings.sound !== false : true,
@@ -576,6 +645,29 @@ let actionCache = '';
 let actionIconCache = '';
 let shopCache = '';
 let titleSubCache = '';
+let activeShopTab = 'seeds';
+let activeMenuTab = 'settings';
+
+function setShopTab(name) {
+  const valid = ['seeds', 'care', 'upgrades'].includes(name) ? name : 'seeds';
+  activeShopTab = valid;
+  $$('.shop-tab', elModalShop).forEach((btn) => {
+    const on = btn.dataset.shopTab === valid;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', String(on));
+  });
+  $$('.shop-panel', elModalShop).forEach((panel) => panel.classList.toggle('hidden', panel.dataset.shopPanel !== valid));
+}
+function setMenuTab(name) {
+  const valid = ['settings', 'journal', 'guide'].includes(name) ? name : 'settings';
+  activeMenuTab = valid;
+  $$('.menu-tab', elModalMenu).forEach((btn) => {
+    const on = btn.dataset.menuTab === valid;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-selected', String(on));
+  });
+  $$('.menu-panel', elModalMenu).forEach((panel) => panel.classList.toggle('hidden', panel.dataset.menuPanel !== valid));
+}
 
 function isPaused() {
   return mode !== 'playing' || sleeping || !elModalShop.classList.contains('hidden') || !elModalMenu.classList.contains('hidden');
@@ -602,6 +694,8 @@ function syncSettingsUI() {
   elBtnSound.classList.toggle('muted', !s.sound);
   elBtnSound.setAttribute('aria-label', s.sound ? 'Mute sound' : 'Unmute sound');
   elSoundIcon.innerHTML = `<use href="#i-${s.sound ? 'sound' : 'mute'}"/>`;
+  const qNote = $('#quality-note');
+  if (qNote) setText(qNote, activeQuality.label.startsWith('Auto') ? `${activeQuality.label} · chosen for this device` : `${activeQuality.label} quality`);
   audio.setEnabled(!!s.sound);
   audio.setMusicEnabled(!!s.music);
 }
@@ -734,6 +828,8 @@ function updateHint() {
     text = 'Crops grow while their soil is damp. Come back when the sparkle appears.';
   } else if (wild > 0) {
     text = hintFor('There are still wild beds to till — grab the hoe (1) and get your hands in the soil.', 'There are still wild beds to till — grab the hoe and get your hands in the soil.');
+  } else if (ANIMALS.some((a) => state.animals[a.id] && state.animals[a.id].ready)) {
+    text = hintFor('A farm friend has a fresh goodie to share — walk over and press E to collect it.', 'A farm friend has a fresh goodie to share — walk over and tap the action button to collect it.');
   } else {
     text = 'Take a slow stroll, say hello to the porch cat, and enjoy the morning.';
   }
@@ -746,19 +842,46 @@ function renderShop() {
   const inv = state.inventory;
   let crateHtml = '';
   let total = 0;
-  for (const k of ['wheat', 'carrot', 'pumpkin']) {
+  for (const k of CROP_KEYS) {
     const n = inv[k] || 0;
     if (!n) continue;
-    const value = n * CROPS[k].sell;
+    const price = CROPS[k].sell;
+    const value = n * price;
     total += value;
-    crateHtml += `<div class="crate-row"><span class="crate-icon ${k}">${svgUse(k)}</span><div class="crate-info"><strong>${CROPS[k].name} × ${n}</strong><small>${CROPS[k].sell} coins each</small></div><span class="crate-value">${svgUse('coin', 'coin-icon')}${value}</span></div>`;
+    crateHtml += `<div class="crate-row"><span class="crate-icon ${k}">${svgUse(k)}</span><div class="crate-info"><strong>${CROPS[k].name} × ${n}</strong><small>${price} coins each</small></div><span class="crate-value">${svgUse('coin', 'coin-icon')}${value}</span></div>`;
   }
-  if (!crateHtml) crateHtml = `<div class="crate-empty">${svgUse('seed')}<strong>Your crate is empty</strong><span>Harvest ripe crops in the field and they'll appear here, ready for market.</span></div>`;
+  for (const k of GOODS_KEYS) {
+    const n = inv[k] || 0;
+    if (!n) continue;
+    const g = GOODS[k];
+    const price = goodSell(k);
+    const value = n * price;
+    total += value;
+    crateHtml += `<div class="crate-row"><span class="crate-icon ${g.tone}">${svgUse(g.icon)}</span><div class="crate-info"><strong>${g.name} × ${n}</strong><small>${price} coins each${state.upgrades.satchel ? ' · satchel bonus' : ''}</small></div><span class="crate-value">${svgUse('coin', 'coin-icon')}${value}</span></div>`;
+  }
+  if (!crateHtml) crateHtml = `<div class="crate-empty">${svgUse('seed')}<strong>Your crate is empty</strong><span>Harvest ripe crops or collect goodies from farm friends and they'll appear here, ready for market.</span></div>`;
   let seedHtml = '';
-  for (const k of ['wheat', 'carrot', 'pumpkin']) {
+  for (const k of CROP_KEYS) {
     const c = CROPS[k];
     const cant = state.coins < c.seedCost;
     seedHtml += `<div class="seed-row"><span class="seed-icon ${k}">${svgUse(k)}</span><div class="seed-info"><strong>${c.name} <span class="seed-tag">pack of ${c.seedPack}</span></strong><small>Sells for ${c.sell}c · ripens in ${c.growTime}s · you have ${state.seeds[k] || 0}</small></div><button class="buy-btn${cant ? ' cant' : ''}" data-buy-seed="${k}" type="button" aria-label="Buy ${c.name} seeds for ${c.seedCost} coins">${svgUse('coin', 'coin-icon')}${c.seedCost}</button></div>`;
+  }
+  let careHtml = '';
+  for (const item of CARE) {
+    if (item.upgrade) {
+      const lvl = state.upgrades[item.id] || 0;
+      const maxed = lvl >= item.maxLevel;
+      const cant = state.coins < item.cost;
+      careHtml += `<div class="care-row"><span class="care-icon ${item.tone}">${svgUse(item.icon)}</span><div class="crate-info"><strong>${item.name}</strong><small>${maxed ? 'All tucked in — friends share goodies sooner every day.' : item.desc}</small></div>${maxed ? '<button class="buy-btn owned" type="button" disabled>Owned</button>' : `<button class="buy-btn${cant ? ' cant' : ''}" data-buy-care="${item.id}" type="button" aria-label="Buy ${item.name} for ${item.cost} coins">${svgUse('coin', 'coin-icon')}${item.cost}</button>`}</div>`;
+    } else {
+      const restingCount = ANIMALS.filter((a) => !(state.animals[a.id] && state.animals[a.id].ready)).length;
+      if (restingCount === 0) {
+        careHtml += `<div class="care-row"><span class="care-icon ${item.tone}">${svgUse(item.icon)}</span><div class="crate-info"><strong>${item.name}</strong><small>${item.desc}</small></div><button class="buy-btn owned" type="button" disabled>All ready</button></div>`;
+      } else {
+        const cant = state.coins < item.cost;
+        careHtml += `<div class="care-row"><span class="care-icon ${item.tone}">${svgUse(item.icon)}</span><div class="crate-info"><strong>${item.name} <span class="seed-tag">wakes ${restingCount}</span></strong><small>${item.desc}</small></div><button class="buy-btn${cant ? ' cant' : ''}" data-buy-care="${item.id}" type="button" aria-label="Buy ${item.name} for ${item.cost} coins">${svgUse('coin', 'coin-icon')}${item.cost}</button></div>`;
+      }
+    }
   }
   let upHtml = '';
   for (const u of UPGRADES) {
@@ -769,26 +892,48 @@ function renderShop() {
     const lvlTag = u.maxLevel > 1 ? ` · Lv ${lvl}/${u.maxLevel}` : '';
     upHtml += `<div class="upgrade-row"><span class="upgrade-icon">${svgUse(u.icon)}</span><div class="crate-info"><strong>${u.name}${lvlTag}</strong><small>${maxed ? 'All upgraded — enjoy!' : u.desc}</small></div>${maxed ? `<button class="buy-btn owned" type="button" disabled>Owned</button>` : `<button class="buy-btn${cant ? ' cant' : ''}" data-buy-upgrade="${u.id}" type="button" aria-label="Buy ${u.name} for ${cost} coins">${svgUse('coin', 'coin-icon')}${cost}</button>`}</div>`;
   }
-  const html = crateHtml + '||' + total + '||' + seedHtml + '||' + upHtml + '||' + state.coins;
+  const html = crateHtml + '||' + total + '||' + seedHtml + '||' + careHtml + '||' + upHtml + '||' + state.coins;
   if (shopCache === html) return;
   shopCache = html;
   elCrateList.innerHTML = crateHtml;
   setText(elCrateTotal, total);
   elBtnSell.disabled = total <= 0;
   elSeedList.innerHTML = seedHtml;
+  if (elCareList) elCareList.innerHTML = careHtml;
   elUpgradeList.innerHTML = upHtml;
   setText(elShopCoins, state.coins);
 }
 
 function renderMenu() {
   syncSettingsUI();
+  if (elMenuChips) {
+    elMenuChips.innerHTML = `<span class="menu-chip">${svgUse('sun')} Day ${state.day} · ${seasonName()}</span><span class="menu-chip">${svgUse('coin')} ${state.coins}</span><span class="menu-chip">${svgUse('star')} Level ${state.level}</span>`;
+  }
+  const need = xpNeeded(state.level);
+  setText(elMenuLevelBadge, state.level);
+  setText(elMenuLevelTitle, levelTitle(state.level));
+  setText(elMenuLevelSub, `${state.xp} / ${need} XP to next level`);
+  if (elMenuXpFill) elMenuXpFill.style.width = `${clamp(state.xp / need, 0, 1) * 100}%`;
   const items = [
-    ['Day', state.day],
     ['Harvested', state.stats.harvested],
+    ['Goodies gathered', state.stats.goodies || 0],
     ['Coins earned', state.stats.earned],
     ['Plots tilled', state.stats.tilled],
+    ['Seeds sown', state.stats.planted],
+    ['Crops watered', state.stats.watered],
   ];
   elMenuStats.innerHTML = items.map(([k, v]) => `<div class="menu-stat"><span>${k}</span><strong>${v}</strong></div>`).join('');
+  let friendsHtml = '';
+  let readyFriends = 0;
+  for (const def of ANIMALS) {
+    const g = GOODS[def.product];
+    const st = animalState(def.id);
+    if (st.ready) readyFriends++;
+    const status = st.ready ? 'Goodie ready' : `${Math.max(1, Math.ceil(st.t))}s`;
+    friendsHtml += `<div class="friend-row"><span class="friend-avatar ${g.tone}">${svgUse(g.icon)}</span><div class="friend-info"><strong>${esc(def.name)} <span class="friend-kind">the ${esc(def.kind)}</span></strong><small>${esc(g.name)} · ${goodSell(def.product)} coins${state.upgrades.satchel ? ' · satchel' : ''}</small></div><span class="friend-status${st.ready ? ' ready' : ''}">${status}</span></div>`;
+  }
+  if (elMenuFriends) elMenuFriends.innerHTML = friendsHtml;
+  setText(elMenuFriendsNote, `${ANIMALS.length} companions · ${readyFriends} ready`);
   clearTimeout(resetArmedTimer);
   elBtnReset.classList.remove('armed');
   elBtnReset.innerHTML = `${svgUse('reset')} Reset farm`;
@@ -903,6 +1048,10 @@ function serializeState() {
       inventory: { ...state.inventory },
       water: state.water,
       upgrades: { ...state.upgrades },
+      animalCare: Object.fromEntries(ANIMALS.map((a) => {
+        const st = animalState(a.id);
+        return [a.id, { ready: !!st.ready, t: Math.round((st.t || 0) * 10) / 10 }];
+      })),
       tool: state.tool,
       daily: { ...state.daily },
       quests: state.quests.map((q) => ({ ...q })),
@@ -936,6 +1085,17 @@ let stepDist = 0;
 function describeFocus(focus) {
   if (!focus) return null;
   const tool = state.tool;
+  if (focus.type === 'animal') {
+    const a = focus.animal, def = a.def, g = GOODS[def.product];
+    const st = animalState(def.id);
+    const top = def.type === 'sheep' ? 1.52 : def.type === 'duck' ? 1.02 : 1.24;
+    const pos = [a.x, a.y + top, a.z];
+    const label = `${def.name} the ${def.kind}`;
+    if (st.ready) {
+      return { name: label, status: `Ready to share ${g.name.toLowerCase()}`, action: `Collect ${g.name.toLowerCase()}`, icon: g.icon, pos, usable: true };
+    }
+    return { name: label, status: `Resting · ${Math.max(1, Math.ceil(st.t))}s until ${g.name.toLowerCase()}`, action: 'Give a cuddle', icon: 'paw', pos, usable: true };
+  }
   if (focus.type === 'plot') {
     const p = focus.plot;
     const pos = [p.x, 1.15, p.z];
@@ -1027,6 +1187,37 @@ function performAction(desc, focus) {
     player.faceYaw = Math.atan2(tx - player.x, tz - player.z);
     player.faceTimer = 0.6;
   };
+  if (focus.type === 'animal') {
+    const a = focus.animal, def = a.def, g = GOODS[def.product];
+    const st = animalState(def.id);
+    if (st.ready) {
+      st.ready = false;
+      st.t = animalCooldown(def.product);
+      state.inventory[def.product] = (state.inventory[def.product] || 0) + 1;
+      state.stats.goodies = (state.stats.goodies || 0) + 1;
+      world.setAnimalReady(def.id, false);
+      world.hopAnimal(def.id);
+      world.burst('magic', a.x, a.y + 0.85, a.z, { n: 11, spread: 0.55 });
+      audio.goodie(def.product);
+      face(a.x, a.z);
+      addXp(ANIMAL_XP[def.product] || 2);
+      updateHint(); queueSave();
+      if (!elModalShop.classList.contains('hidden')) { shopCache = ''; renderShop(); }
+      toast(`+1 ${g.name}`, { sub: `From ${def.name} the ${def.kind.toLowerCase()} · tucked into your crate`, icon: g.icon, tone: 'gold' });
+    } else {
+      world.hopAnimal(def.id);
+      world.burst('magic', a.x, a.y + 0.7, a.z, { n: 5, spread: 0.35 });
+      audio.pet(def.type);
+      face(a.x, a.z);
+      const lines = {
+        chicken: [`${def.name} fluffs up with a happy little cluck.`, 'A soft warm featherball.'],
+        sheep: [`${def.name} leans right into the cuddle.`, 'Woolly, warm and content.'],
+        duck: [`${def.name} gives a cheerful little quack.`, 'A splash of joy from the pond.'],
+      }[def.type] || [`${def.name} enjoys the company.`, 'A gentle moment on the farm.'];
+      toast(`${def.name} says hello`, { sub: lines[0], icon: 'paw' });
+    }
+    return;
+  }
   if (focus.type === 'plot') {
     const p = focus.plot;
     // ---- Till wild bed ----
@@ -1222,11 +1413,60 @@ function buyUpgrade(id) {
   toast(`${u.name} acquired`, { sub: u.desc, icon: u.icon, tone: 'gold' });
 }
 
+function buyCare(id) {
+  const item = CARE.find((x) => x.id === id);
+  if (!item) return;
+  if (item.upgrade) {
+    const lvl = state.upgrades[item.id] || 0;
+    if (lvl >= item.maxLevel) return;
+    if (state.coins < item.cost) {
+      audio.nope();
+      toast('Not enough coins yet', { sub: `${item.name} costs ${item.cost} coins.`, icon: 'coin', tone: 'terracotta' });
+      return;
+    }
+    state.coins -= item.cost;
+    state.upgrades[item.id] = lvl + 1;
+    audio.purchase();
+    shopCache = '';
+    updateCoins(true); renderShop(); queueSave();
+    toast(`${item.name} ready`, { sub: item.desc, icon: item.icon, tone: 'gold' });
+    return;
+  }
+  const resting = ANIMALS.filter((a) => !(state.animals[a.id] && state.animals[a.id].ready));
+  if (!resting.length) {
+    audio.nope();
+    toast('Everyone is already ready', { sub: 'Save your coins — your friends still have goodies to share.', icon: 'paw' });
+    return;
+  }
+  if (state.coins < item.cost) {
+    audio.nope();
+    toast('Not enough coins yet', { sub: `${item.name} costs ${item.cost} coins.`, icon: 'coin', tone: 'terracotta' });
+    return;
+  }
+  state.coins -= item.cost;
+  audio.purchase();
+  for (const def of ANIMALS) {
+    const st = animalState(def.id);
+    if (st.ready) continue;
+    st.ready = true; st.t = 0;
+    world.setAnimalReady(def.id, true);
+    const wa = world.animals.find((x) => x.def.id === def.id);
+    if (wa) {
+      world.hopAnimal(def.id);
+      world.burst('magic', wa.x, wa.y + 0.9, wa.z, { n: 8, spread: 0.5 });
+    }
+  }
+  shopCache = '';
+  updateCoins(true); renderShop(); updateHint(); queueSave();
+  toast('Treats shared!', { sub: `${resting.length} friend${resting.length === 1 ? '' : 's'} now have goodies ready.`, icon: item.icon, tone: 'gold' });
+}
+
 function sellHarvest() {
   const total = crateTotal();
   if (total <= 0) { audio.nope(); return; }
   let count = 0;
-  for (const k of ['wheat', 'carrot', 'pumpkin']) { count += state.inventory[k] || 0; state.inventory[k] = 0; }
+  for (const k of CROP_KEYS) { count += state.inventory[k] || 0; state.inventory[k] = 0; }
+  for (const k of GOODS_KEYS) { count += state.inventory[k] || 0; state.inventory[k] = 0; }
   state.coins += total;
   state.stats.earned += total;
   state.stats.sold += count;
@@ -1237,7 +1477,7 @@ function sellHarvest() {
   addXp(4);
   updateHint();
   queueSave();
-  toast('Market day!', { sub: `+${total} coins from ${count} crop${count === 1 ? '' : 's'}`, icon: 'coin', tone: 'gold' });
+  toast('Market day!', { sub: `+${total} coins from ${count} item${count === 1 ? '' : 's'}`, icon: 'coin', tone: 'gold' });
 }
 
 // ------------------------------------------------------------
@@ -1262,6 +1502,7 @@ function openMenu() {
   if (mode !== 'playing' || sleeping) return;
   if (!elModalShop.classList.contains('hidden')) closeModalEl(elModalShop, false);
   renderMenu();
+  setMenuTab('settings');
   elModalMenu.classList.remove('hidden');
   audio.uiOpen();
   clearFocusUI();
@@ -1273,6 +1514,7 @@ function openShop() {
   if (mode !== 'playing' || sleeping) return;
   shopCache = '';
   renderShop();
+  setShopTab(activeShopTab);
   elModalShop.classList.remove('hidden');
   audio.uiOpen();
   clearFocusUI();
@@ -1318,6 +1560,7 @@ function resetFarm() {
   state = freshState();
   state.settings = keepSettings;
   resetPlotsWild();
+  syncAnimalReady();
   player.x = LAYOUT.START.x; player.z = LAYOUT.START.z;
   player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
   player.heading = Math.PI;
@@ -1385,6 +1628,11 @@ function advanceDay() {
       p.progress = Math.min(1, p.progress + 0.12);
       if (before < 1 && p.progress >= 1) onCropReady(p, true);
     }
+  }
+  for (const def of ANIMALS) {
+    const st = animalState(def.id);
+    st.ready = true; st.t = 0;
+    world.setAnimalReady(def.id, true);
   }
   state.daily = { till: 0, sow: 0, water: 0, harvest: 0 };
   state.quests = makeQuests(state.day);
@@ -1461,6 +1709,28 @@ function updateCrops(dt) {
       p.progress = Math.min(1, p.progress + dt / CROPS[p.crop].growTime);
       if (before < 1 && p.progress >= 1) onCropReady(p);
     }
+  }
+}
+
+function updateAnimals(dt) {
+  const comfy = state.upgrades.cozy ? 1.3 : 1;
+  for (const def of ANIMALS) {
+    const st = animalState(def.id);
+    if (st.ready) continue;
+    st.t -= dt * comfy;
+    if (st.t > 0) continue;
+    st.t = 0;
+    st.ready = true;
+    world.setAnimalReady(def.id, true);
+    const wa = world.animals.find((a) => a.def.id === def.id);
+    if (wa) {
+      world.hopAnimal(def.id);
+      world.burst('magic', wa.x, wa.y + 0.9, wa.z, { n: 8, spread: 0.5 });
+      if (Math.hypot(player.x - wa.x, player.z - wa.z) < 12) {
+        toast(`${def.name} has something for you`, { sub: `Fresh ${GOODS[def.product].name.toLowerCase()} is ready to collect.`, icon: GOODS[def.product].icon, tone: 'gold' });
+      }
+    }
+    updateHint();
   }
 }
 
@@ -1935,10 +2205,20 @@ elBtnSell.addEventListener('click', () => { if (mode === 'playing' && !sleeping)
 elModalShop.addEventListener('click', (e) => {
   const target = e.target && e.target.closest ? e.target : null;
   if (!target) return;
+  const tab = target.closest('[data-shop-tab]');
+  if (tab) { setShopTab(tab.dataset.shopTab); audio.uiClick(); return; }
   const seedBtn = target.closest('[data-buy-seed]');
   if (seedBtn) { buySeed(seedBtn.dataset.buySeed); return; }
+  const careBtn = target.closest('[data-buy-care]');
+  if (careBtn) { buyCare(careBtn.dataset.buyCare); return; }
   const upBtn = target.closest('[data-buy-upgrade]');
   if (upBtn) buyUpgrade(upBtn.dataset.buyUpgrade);
+});
+elModalMenu.addEventListener('click', (e) => {
+  const target = e.target && e.target.closest ? e.target : null;
+  if (!target) return;
+  const tab = target.closest('[data-menu-tab]');
+  if (tab) { setMenuTab(tab.dataset.menuTab); audio.uiClick(); }
 });
 
 window.addEventListener('resize', onResize);
@@ -1989,6 +2269,7 @@ function frame(now) {
     advanceTime(dt);
     if (!sleeping) {
       updateCrops(dt);
+      updateAnimals(dt);
       updatePlayer(dt);
     }
   } else {
@@ -2022,6 +2303,7 @@ function frame(now) {
 // Boot
 // ------------------------------------------------------------
 hydrateState(savedRaw ? savedRaw.state : null);
+syncAnimalReady();
 applyQuality(state.settings.quality);
 
 player.x = state.player.x;

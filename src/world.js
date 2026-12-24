@@ -9,12 +9,13 @@ import {
   buildCottage, buildBarn, buildWindmillTower, buildFarmStand, buildWell,
   buildGarden, buildFieldBorder, buildTrees, buildBushesAndRocks, buildMountains, buildYardExtras,
 } from './structures.js';
-import { LAYOUT } from './layout.js';
+import { LAYOUT, ANIMALS } from './layout.js';
 import { buildCropGeometries, buildWildGeometry, RIPE_HEIGHT } from './crops.js';
 
 const TAU = Math.PI * 2;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
+const angleDiff = (from, to) => Math.atan2(Math.sin(to - from), Math.cos(to - from));
 const smoothstep = (a, b, x) => {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
@@ -421,6 +422,104 @@ function buildPaths(scene, mats, tex) {
     return { ...def, curve, samples, len, mesh };
   });
   return paths;
+}
+
+// ------------------------------------------------------------
+// Procedural farm friends — a single vertex-coloured mesh per animal
+// keeps the meadow lively for only one draw call each.
+// ------------------------------------------------------------
+function buildAnimalGeometry(def) {
+  const parts = [];
+  const add = (geo, color, x, y, z, opts = {}) => {
+    const { rx = 0, ry = 0, rz = 0, sx = 1, sy = 1, sz = 1 } = opts;
+    const g = geo.index ? geo.toNonIndexed() : geo;
+    if (g !== geo) geo.dispose();
+    const c = color && color.isColor ? color : new THREE.Color(color);
+    const pos = g.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    for (let i = 0; i < pos.count; i++) {
+      colors[i * 3] = c.r; colors[i * 3 + 1] = c.g; colors[i * 3 + 2] = c.b;
+    }
+    g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    g.applyMatrix4(new THREE.Matrix4().compose(
+      new THREE.Vector3(x, y, z),
+      new THREE.Quaternion().setFromEuler(new THREE.Euler(rx, ry, rz, 'YXZ')),
+      new THREE.Vector3(sx, sy, sz),
+    ));
+    parts.push(g);
+  };
+
+  const body = new THREE.Color(def.color || 0xf4e7cf);
+  const accent = new THREE.Color(def.accent || 0xd9834a);
+  const dark = new THREE.Color(0x30251e);
+
+  if (def.type === 'chicken') {
+    const wing = body.clone().multiplyScalar(0.82);
+    const cream = new THREE.Color(0xfff4e1);
+    const comb = new THREE.Color(0xd45a3e);
+    const beak = new THREE.Color(0xe8a13b);
+    for (const s of [-1, 1]) {
+      add(new THREE.CylinderGeometry(0.018, 0.023, 0.17, 6), accent, s * 0.085, 0.085, 0.01);
+      add(new THREE.BoxGeometry(0.075, 0.022, 0.125), accent, s * 0.085, 0.018, 0.055);
+      add(new THREE.SphereGeometry(0.026, 6, 5), dark, s * 0.083, 0.65, 0.285);
+      add(new THREE.SphereGeometry(0.055, 6, 5), comb, s * 0.05, 0.555, 0.33, { sy: 1.15 });
+    }
+    add(new THREE.SphereGeometry(0.26, 10, 8), body, 0, 0.35, -0.03, { sx: 0.92, sy: 0.88, sz: 1.16 });
+    add(new THREE.SphereGeometry(0.155, 8, 6), cream, 0, 0.35, 0.15, { sy: 0.95, sz: 0.72 });
+    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.13, 8, 6), wing, s * 0.225, 0.35, -0.03, { sx: 0.34, sy: 0.75, sz: 1.05 });
+    add(new THREE.ConeGeometry(0.115, 0.34, 7), accent, 0, 0.48, -0.34, { rx: -1.05, sx: 0.9, sz: 0.6 });
+    for (const s of [-1, 1]) add(new THREE.ConeGeometry(0.075, 0.25, 6), accent, s * 0.085, 0.49, -0.32, { rx: -1.0, rz: -s * 0.28, sz: 0.6 });
+    add(new THREE.SphereGeometry(0.145, 10, 8), body, 0, 0.62, 0.18, { sx: 0.92, sy: 0.95 });
+    add(new THREE.ConeGeometry(0.048, 0.13, 6), beak, 0, 0.62, 0.365, { rx: Math.PI / 2, sx: 0.82 });
+    add(new THREE.SphereGeometry(0.04, 6, 5), comb, 0, 0.555, 0.315, { sx: 0.85, sy: 1.1 });
+    for (const z of [0.13, 0.2, 0.27]) add(new THREE.SphereGeometry(0.045, 6, 5), comb, 0, 0.75 + (z === 0.2 ? 0.025 : 0), z, { sy: 1.35, sz: 0.9 });
+  } else if (def.type === 'sheep') {
+    const wool = body;
+    const woolSoft = body.clone().multiplyScalar(0.94);
+    const woolLight = body.clone().lerp(new THREE.Color(0xffffff), 0.16);
+    const hoof = accent.clone().multiplyScalar(0.72);
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      add(new THREE.CylinderGeometry(0.05, 0.056, 0.34, 7), accent, sx * 0.22, 0.17, sz * 0.25);
+      add(new THREE.CylinderGeometry(0.06, 0.062, 0.07, 7), hoof, sx * 0.22, 0.035, sz * 0.25 + 0.008);
+    }
+    add(new THREE.IcosahedronGeometry(0.41, 1), wool, 0, 0.64, 0, { sx: 0.95, sy: 0.86, sz: 1.2 });
+    const blobs = [
+      [0, 0.83, -0.06, 0.25, woolLight], [0.24, 0.72, 0.17, 0.23, woolSoft], [-0.24, 0.72, 0.17, 0.23, woolLight],
+      [0.22, 0.7, -0.28, 0.23, woolSoft], [-0.22, 0.7, -0.28, 0.23, wool], [0, 0.67, 0.38, 0.22, woolLight],
+      [0, 0.7, -0.44, 0.22, woolSoft],
+    ];
+    for (const [x, y, z, r, col] of blobs) add(new THREE.IcosahedronGeometry(r, 1), col, x, y, z, { sy: 0.9 });
+    add(new THREE.SphereGeometry(0.19, 10, 8), accent, 0, 0.73, 0.5, { sx: 0.88, sy: 0.92, sz: 1.08 });
+    add(new THREE.IcosahedronGeometry(0.17, 1), woolLight, 0, 0.87, 0.42, { sx: 1.15, sy: 0.72, sz: 1.0 });
+    for (const s of [-1, 1]) {
+      add(new THREE.SphereGeometry(0.09, 7, 5), accent, s * 0.205, 0.77, 0.46, { rx: 0.1, ry: s * 0.3, rz: -s * 0.55, sx: 0.52, sy: 1.0, sz: 0.8 });
+      add(new THREE.SphereGeometry(0.026, 6, 5), dark, s * 0.09, 0.765, 0.66);
+    }
+    add(new THREE.SphereGeometry(0.045, 6, 5), dark, 0, 0.675, 0.675, { sx: 1.15, sy: 0.72, sz: 0.7 });
+    add(new THREE.IcosahedronGeometry(0.1, 1), woolLight, 0, 0.66, -0.5);
+    if (def.kind === 'Ram') {
+      const horn = new THREE.Color(0xc8ad82);
+      for (const s of [-1, 1]) add(new THREE.TorusGeometry(0.085, 0.028, 5, 9), horn, s * 0.19, 0.85, 0.48, { rx: 0.3, ry: s * 0.35, rz: s * 0.25 });
+    }
+  } else {
+    // duck
+    const wing = body.clone().multiplyScalar(0.84);
+    const cream = new THREE.Color(0xfff3dc);
+    add(new THREE.SphereGeometry(0.2, 12, 9), body, 0, 0.15, -0.03, { sx: 0.95, sy: 0.76, sz: 1.28 });
+    add(new THREE.SphereGeometry(0.13, 8, 6), cream, 0, 0.16, 0.13, { sy: 0.9, sz: 0.76 });
+    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.13, 8, 6), wing, s * 0.185, 0.17, -0.04, { sx: 0.32, sy: 0.65, sz: 0.95 });
+    add(new THREE.ConeGeometry(0.09, 0.22, 7), wing, 0, 0.24, -0.31, { rx: -1.15, sx: 0.9, sz: 0.55 });
+    add(new THREE.SphereGeometry(0.095, 8, 6), body, 0, 0.32, 0.17, { sy: 1.1 });
+    add(new THREE.SphereGeometry(0.12, 10, 8), body, 0, 0.44, 0.23, { sy: 0.95, sz: 1.05 });
+    add(new THREE.SphereGeometry(0.04, 6, 5), cream, 0, 0.47, 0.215, { sx: 0.9, sy: 0.8, sz: 1.15 });
+    add(new THREE.ConeGeometry(0.07, 0.17, 7), accent, 0, 0.41, 0.385, { rx: Math.PI / 2, sz: 0.5 });
+    for (const s of [-1, 1]) add(new THREE.SphereGeometry(0.021, 6, 5), dark, s * 0.08, 0.475, 0.315);
+  }
+
+  const merged = mergeGeometries(parts, false);
+  parts.forEach((p) => p.dispose());
+  merged.computeBoundingSphere();
+  return merged;
 }
 
 // ------------------------------------------------------------
@@ -1277,6 +1376,206 @@ export function createWorld(scene, renderer, quality) {
   );
   for (const [hx, hz, hs] of ctx.heroTrees) colliders.circles.push({ x: hx, z: hz, r: 0.5 + hs * 0.3 });
 
+  // ------------------------------------------------------------
+  // Farm friends — wandering chickens, sheep and pond ducks
+  // ------------------------------------------------------------
+  const animalMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.84, metalness: 0 });
+  const rAnimal = rng(77221);
+  const animals = [];
+  {
+    for (let i = 0; i < ANIMALS.length; i++) {
+      const def = ANIMALS[i];
+      const mesh = new THREE.Mesh(buildAnimalGeometry(def), animalMat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = false;
+      const group = new THREE.Group();
+      group.add(mesh);
+      const startAngle = (i / ANIMALS.length) * TAU + 0.6;
+      const startR = Math.min(def.zone.r * 0.5, 0.85) * (0.4 + rAnimal() * 0.5);
+      const duck = def.type === 'duck';
+      const a = {
+        def, group, mesh,
+        x: def.zone.x + Math.cos(startAngle) * startR,
+        z: def.zone.z + Math.sin(startAngle) * startR,
+        y: 0, yaw: startAngle + 1.2, targetYaw: 0,
+        tx: 0, tz: 0,
+        wait: 0.3 + rAnimal() * 2.2,
+        moving: false, walkT: rAnimal() * 6,
+        speed: def.type === 'chicken' ? 0.58 : def.type === 'sheep' ? 0.4 : 0.3,
+        phase: rAnimal() * TAU, peck: 0, hop: 0, ready: false,
+        markerH: def.type === 'sheep' ? 1.45 : duck ? 0.98 : 1.16,
+      };
+      if (duck) {
+        a.x = def.zone.x + Math.cos(startAngle) * startR * 0.6;
+        a.z = def.zone.z + Math.sin(startAngle) * startR * 0.6;
+        a.y = 0.075;
+      } else {
+        const pos = { x: a.x, z: a.z };
+        resolveCircle(pos, 0.32);
+        a.x = pos.x; a.z = pos.z;
+        a.y = heightAt(a.x, a.z);
+      }
+      a.tx = a.x; a.tz = a.z;
+      group.position.set(a.x, a.y, a.z);
+      group.rotation.y = a.yaw;
+      scene.add(group);
+      animals.push(a);
+    }
+  }
+  function chooseAnimalTarget(a) {
+    const z = a.def.zone;
+    const duck = a.def.type === 'duck';
+    for (let tries = 0; tries < 10; tries++) {
+      const ang = rAnimal() * TAU;
+      const rad = Math.sqrt(rAnimal()) * z.r;
+      const tx = z.x + Math.cos(ang) * rad;
+      const tz = z.z + Math.sin(ang) * rad;
+      if (duck) {
+        // Paddle around the calm western bank so every friend stays within easy reach from shore.
+        const bankAngle = Math.atan2(z.z - pond.z, z.x - pond.x);
+        const ang = bankAngle + (rAnimal() - 0.5) * 1.15;
+        const rad = pond.r * (0.59 + rAnimal() * 0.18);
+        a.tx = pond.x + Math.cos(ang) * rad;
+        a.tz = pond.z + Math.sin(ang) * rad;
+        return;
+      } else {
+        if (Math.hypot(tx - pond.x, tz - pond.z) < pond.r + 0.5) continue;
+        const test = { x: tx, z: tz };
+        resolveCircle(test, 0.34);
+        if (Math.hypot(test.x - tx, test.z - tz) < 0.22) { a.tx = test.x; a.tz = test.z; return; }
+      }
+    }
+    a.tx = a.def.zone.x;
+    a.tz = a.def.zone.z;
+  }
+  for (const a of animals) { a.tx = a.x; a.tz = a.z; chooseAnimalTarget(a); }
+
+  // One instanced sparkle marks friends who have a goodie ready.
+  const readyMarkers = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(0.095, 0),
+    new THREE.MeshBasicMaterial({ color: 0xffffff, toneMapped: false, transparent: true, opacity: 0.95 }),
+    animals.length,
+  );
+  readyMarkers.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  readyMarkers.frustumCulled = false;
+  const markerTints = { egg: 0xffe6a3, wool: 0xdcefff, feather: 0xd9ffe0 };
+  for (let i = 0; i < animals.length; i++) {
+    readyMarkers.setColorAt(i, _c.set(markerTints[animals[i].def.product] || 0xffffff));
+  }
+  if (readyMarkers.instanceColor) readyMarkers.instanceColor.needsUpdate = true;
+  scene.add(readyMarkers);
+  const _am4 = new THREE.Matrix4();
+  const _aq = new THREE.Quaternion();
+  const _ae = new THREE.Euler();
+  const _av = new THREE.Vector3();
+  const _as = new THREE.Vector3();
+
+  function setAnimalReady(id, ready) {
+    for (const a of animals) if (a.def.id === id) { a.ready = !!ready; return; }
+  }
+  function hopAnimal(id) {
+    for (const a of animals) if (a.def.id === id) { a.hop = 0.52; a.wait = Math.min(a.wait, 0.45); a.moving = false; return; }
+  }
+  function updateAnimals(dt, time) {
+    for (let i = 0; i < animals.length; i++) {
+      const a = animals[i];
+      const duck = a.def.type === 'duck';
+      if (dt > 0) {
+        if (a.hop > 0) a.hop = Math.max(0, a.hop - dt);
+        if (a.peck > 0) a.peck = Math.max(0, a.peck - dt);
+        if (a.wait > 0) {
+          a.wait = Math.max(0, a.wait - dt);
+          a.moving = false;
+        } else {
+          const dx = a.tx - a.x, dz = a.tz - a.z;
+          const d = Math.hypot(dx, dz);
+          if (d < 0.1) {
+            a.moving = false;
+            a.wait = 1.2 + rAnimal() * 3.2;
+            if (rAnimal() < 0.64) a.peck = 0.65 + rAnimal() * 0.55;
+            chooseAnimalTarget(a);
+          } else {
+            const sp = a.speed * (duck ? 0.86 + 0.18 * Math.sin(time * 0.7 + a.phase) : 1);
+            const step = Math.min(d, sp * dt);
+            a.x += (dx / d) * step;
+            a.z += (dz / d) * step;
+            a.targetYaw = Math.atan2(dx, dz);
+            a.moving = true;
+            a.walkT += dt * (duck ? 3.2 : 6.2 + sp * 3);
+          }
+        }
+        // gentle personal space between friends
+        for (let j = 0; j < animals.length; j++) {
+          if (i === j) continue;
+          const b = animals[j];
+          const dx = a.x - b.x, dz = a.z - b.z;
+          const dd = Math.hypot(dx, dz);
+          if (dd > 0.0001 && dd < 0.58) {
+            const push = (0.58 - dd) * (duck ? 0.25 : 0.55) * Math.min(1, dt * 9);
+            a.x += (dx / dd) * push;
+            a.z += (dz / dd) * push;
+          }
+        }
+        if (duck) {
+          const dx = a.x - pond.x, dz = a.z - pond.z;
+          const dd = Math.hypot(dx, dz) || 0.0001;
+          const minR = pond.r * 0.56, maxR = pond.r * 0.82;
+          // Keep ducks in a near-shore ring, easy to reach from the bank.
+          const r = clamp(dd, minR, maxR);
+          if (r !== dd) { a.x = pond.x + (dx / dd) * r; a.z = pond.z + (dz / dd) * r; }
+          a.y = 0.075;
+        } else {
+          const pos = { x: a.x, z: a.z };
+          resolveCircle(pos, 0.3);
+          a.x = pos.x; a.z = pos.z;
+          a.y = heightAt(a.x, a.z);
+        }
+        if (a.moving) a.yaw += angleDiff(a.yaw, a.targetYaw) * (1 - Math.exp(-6 * dt));
+      }
+      const hopK = a.hop > 0 ? 1 - a.hop / 0.52 : 1;
+      const hopY = a.hop > 0 ? Math.sin(hopK * Math.PI) * 0.24 : 0;
+      const hopTilt = a.hop > 0 ? Math.sin(hopK * Math.PI * 2) * 0.055 : 0;
+      let meshY = 0, rx = 0, rz = 0;
+      if (duck) {
+        meshY = Math.sin(time * 1.9 + a.phase) * 0.014;
+        rx = Math.sin(time * 1.25 + a.phase) * 0.035;
+        rz = Math.sin(time * 1.55 + a.phase * 1.3) * 0.05;
+        if (a.moving) {
+          rz += Math.sin(a.walkT) * 0.035;
+          meshY += Math.abs(Math.sin(a.walkT * 1.2)) * 0.012;
+        }
+      } else {
+        meshY = Math.abs(Math.sin(time * 1.8 + a.phase)) * 0.006;
+        if (a.moving) {
+          meshY += Math.abs(Math.sin(a.walkT)) * 0.035;
+          rz += Math.sin(a.walkT) * (a.def.type === 'sheep' ? 0.035 : 0.075);
+          rx += Math.sin(a.walkT) * 0.02;
+        } else if (a.peck > 0) {
+          const peckAmt = Math.abs(Math.sin(a.peck * 12)) * 0.36;
+          rx += peckAmt;
+          meshY -= peckAmt * 0.05;
+        }
+      }
+      a.group.position.set(a.x, a.y + hopY, a.z);
+      a.group.rotation.y = a.yaw;
+      a.mesh.position.y = meshY;
+      a.mesh.rotation.x = rx + hopTilt;
+      a.mesh.rotation.z = rz;
+      if (a.ready) {
+        const s = 1 + Math.sin(time * 3.1 + a.phase) * 0.13;
+        _av.set(a.x, a.y + a.markerH + Math.sin(time * 2.2 + a.phase) * 0.055 + hopY * 0.35, a.z);
+        _as.setScalar(s);
+        _aq.setFromEuler(_ae.set(0, time * 1.2 + a.phase, 0));
+        _am4.compose(_av, _aq, _as);
+        readyMarkers.setMatrixAt(i, _am4);
+      } else {
+        _am4.makeScale(0, 0, 0);
+        readyMarkers.setMatrixAt(i, _am4);
+      }
+    }
+    readyMarkers.instanceMatrix.needsUpdate = true;
+  }
+
   function resolveCircle(pos, radius) {
     // boundary
     const br = LAYOUT.BOUNDARY_RADIUS;
@@ -1470,6 +1769,8 @@ export function createWorld(scene, renderer, quality) {
     // cat tail
     if (catTail) catTail.rotation.z = Math.sin(time * 1.7) * 0.18 + Math.sin(time * 0.5) * 0.06;
     cat.position.y = cottage.catSpot.y + Math.sin(time * 1.5) * 0.004;
+    // farm friends
+    updateAnimals(dt, time);
     // butterflies
     const showButterflies = nightFactor < 0.5;
     for (const b of butterflies) {
@@ -1564,6 +1865,15 @@ export function createWorld(scene, renderer, quality) {
         if (!best || score < best.score) best = { type: 'station', station: s, dist: d, score };
       }
     }
+    for (const a of animals) {
+      const d = Math.hypot(playerPos.x - a.x, playerPos.z - a.z);
+      // Pond ducks bob a little further out; give them a gentle bank-side reach.
+      const reach = a.def.type === 'duck' ? 3.0 : 2.25;
+      if (d <= reach) {
+        const score = d - 0.5;
+        if (!best || score < best.score) best = { type: 'animal', animal: a, dist: d, score };
+      }
+    }
     return best;
   }
 
@@ -1578,5 +1888,6 @@ export function createWorld(scene, renderer, quality) {
     applyTime, update, refreshPlot, findFocus, setHoveredPlot, burst, selector,
     windmill, cottage, get nightFactor() { return nightFactor; }, get hourState() { return hourState; },
     get smoke() { return smoke; },
+    animals, setAnimalReady, hopAnimal,
   };
 }

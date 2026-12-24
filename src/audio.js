@@ -658,6 +658,35 @@ export class AudioEngine {
     if (cleanup.unref) cleanup.unref();
   }
 
+  goodie(kind = 'egg') {
+    if (!this.started || !this.enabled) return;
+    const base = kind === 'wool' ? 60 : kind === 'feather' ? 76 : 72;
+    this.noise({ dur: 0.13, gain: 0.06, attack: 0.01, type: 'bandpass', freq: 1250, freqEnd: 760, q: 0.9 });
+    [base, base + 4, base + 7].forEach((n, i) => {
+      const f = midiToFreq(n);
+      this.tone({ type: 'sine', f0: f, dur: 0.36, gain: 0.085, attack: 0.006, when: 0.03 + i * 0.075, pan: (i - 1) * 0.2 });
+      this.tone({ type: 'triangle', f0: f * 2, dur: 0.16, gain: 0.024, attack: 0.006, when: 0.04 + i * 0.075, pan: (i - 1) * 0.2 });
+    });
+  }
+
+  pet(type = 'chicken') {
+    if (!this.started || !this.enabled) return;
+    if (type === 'duck') {
+      this.tone({ type: 'triangle', f0: 520, f1: 370, dur: 0.11, gain: 0.075, attack: 0.012 });
+      this.tone({ type: 'triangle', f0: 480, f1: 335, dur: 0.1, gain: 0.058, attack: 0.012, when: 0.13 });
+      this.tone({ type: 'sine', f0: 760, f1: 880, dur: 0.16, gain: 0.022, attack: 0.02, when: 0.27 });
+    } else if (type === 'sheep') {
+      this.noise({ dur: 0.3, gain: 0.045, attack: 0.04, type: 'bandpass', freq: 760, freqEnd: 520, q: 2.2 });
+      this.tone({ type: 'triangle', f0: 270, f1: 235, dur: 0.36, gain: 0.068, attack: 0.05, pan: 0 });
+      this.tone({ type: 'sine', f0: 540, f1: 470, dur: 0.32, gain: 0.038, attack: 0.05, when: 0.01 });
+      this.tone({ type: 'sine', f0: 790, f1: 880, dur: 0.18, gain: 0.024, attack: 0.02, when: 0.3 });
+    } else {
+      this.tone({ type: 'triangle', f0: 690, f1: 520, dur: 0.07, gain: 0.07, attack: 0.004 });
+      this.tone({ type: 'triangle', f0: 630, f1: 500, dur: 0.08, gain: 0.056, attack: 0.004, when: 0.12 });
+      this.tone({ type: 'sine', f0: 880, f1: 1040, dur: 0.18, gain: 0.024, attack: 0.02, when: 0.24 });
+    }
+  }
+
   playBass(midi, when) {
     const ctx = this.ctx;
     const osc = ctx.createOscillator();
