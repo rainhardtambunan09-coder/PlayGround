@@ -555,9 +555,9 @@ body.touch-ui .action-btn::after { content: "TAP"; position: absolute; bottom: 8
   .title-controls { display: none; }
   .title-version { font-size: 10.5px; color: rgba(250, 243, 229, 0.66); }
 
-  .hud-top { padding: 0 4px; gap: 6px; }
-  .hud-left { gap: 6px; }
-  .hud-right { gap: 5px; }
+  .hud-top { padding: 0 4px; gap: 4px; }
+  .hud-left { gap: 6px; min-width: 0; }
+  .hud-right { gap: 4px; flex-wrap: nowrap; flex: none; }
   .day-chip { min-width: 0; padding: 5px 10px 8px 6px; gap: 7px; border-radius: 14px; }
   .weather-icon { width: 30px; height: 30px; border-radius: 10px; }
   .weather-icon svg { width: 18px; height: 18px; }
@@ -634,6 +634,15 @@ body.touch-ui .action-btn::after { content: "TAP"; position: absolute; bottom: 8
   .setting-row { font-size: 11.5px; padding: 8px 0; }
 }
 
+@media (max-width: 440px) {
+  /* Keep the body-cam toggle and menu button on the top row on phones:
+     collapse the level pill to its badge so nothing wraps under the quest card. */
+  .level-info { display: none; }
+  .level-pill { padding: 0 5px; gap: 0; min-width: 0; }
+  .day-chip { padding-right: 8px; gap: 6px; }
+  .day-text strong { font-size: 10.5px; }
+  .day-text span { font-size: 9px; }
+}
 @media (max-width: 380px) {
   .slot { width: 49px; height: 58px; }
   .hotbar { padding: 5px; gap: 3px; }

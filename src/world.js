@@ -662,6 +662,22 @@ export function createWorld(scene, renderer, quality) {
   scene.add(interior.group);
   let insideInterior = false;
   let interiorRadio = true;
+  let doorTarget = 0;
+  let doorAngle = 0;
+  const DOOR_SWING = 1.95;
+
+  function setDoorOpen(open, instant = false) {
+    doorTarget = open ? 1 : 0;
+    if (instant) {
+      doorAngle = doorTarget;
+      if (cottage.door) cottage.door.rotation.y = doorAngle * DOOR_SWING;
+    }
+  }
+  function updateDoor(dt) {
+    if (!cottage.door) return;
+    doorAngle = damp(doorAngle, doorTarget, 10, dt);
+    cottage.door.rotation.y = doorAngle * DOOR_SWING;
+  }
 
   // --- Pond ---
   const pond = { x: LAYOUT.POND.x, z: LAYOUT.POND.z, r: LAYOUT.POND.r };
@@ -1956,8 +1972,9 @@ export function createWorld(scene, renderer, quality) {
     sun, hemi, sky, water, pitcher: null,
     heightAt: groundHeight, nearestPath, surfaceAt, resolve: resolveCircle, isFreeScatter,
     applyTime, update, refreshPlot, findFocus, setHoveredPlot, burst, selector,
-    setInterior, setRadio, interior,
+    setInterior, setRadio, interior, setDoorOpen, updateDoor,
     get inside() { return insideInterior; },
+    get doorOpen() { return doorTarget > 0; },
     windmill, cottage, get nightFactor() { return nightFactor; }, get hourState() { return hourState; },
     get smoke() { return smoke; },
     animals, setAnimalReady, hopAnimal,

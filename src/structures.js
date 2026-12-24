@@ -252,21 +252,32 @@ export function buildCottage(ctx) {
   sideWindow(ctx, -1, HX - W / 2, 1.95, -9.15, 0.95, 0.95);
   sideWindow(ctx, 1, HX + W / 2, 1.95, -9.15, 0.95, 0.95);
 
-  // Door
+  // Door frame stays part of the static batch; the blue door leaf is a
+  // separate hinged group so it can swing open when the player steps inside.
   addBox(batch, mats.woodCream, 0.14, 2.1, 0.16, HX - 0.55, 1.42, FZ + 0.06, { uv: [0.2, 1.8] });
   addBox(batch, mats.woodCream, 0.14, 2.1, 0.16, HX + 0.55, 1.42, FZ + 0.06, { uv: [0.2, 1.8] });
   const arch = new THREE.TorusGeometry(0.5, 0.07, 6, 22, Math.PI);
   addGeo(batch, mats.woodCream, arch, HX, 2.33, FZ + 0.06, { uv: [2.4, 0.3] });
-  addBox(batch, mats.matDoor, 0.96, 1.98, 0.09, HX, 1.34, FZ + 0.03, { uv: [0.8, 1.7] });
-  const doorTop = new THREE.CircleGeometry(0.48, 22, 0, Math.PI);
-  addGeo(batch, mats.matDoor, doorTop, HX, 2.33, FZ + 0.08);
+  const door = new THREE.Group();
+  door.name = 'cottage-door';
+  door.position.set(HX - 0.48, 0, FZ + 0.03);
+  const addDoorMesh = (mat, geom, x, y, z, uv = null) => {
+    if (uv) scaleUV(geom, uv[0], uv[1]);
+    const mesh = new THREE.Mesh(geom, mat);
+    mesh.position.set(x, y, z);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    door.add(mesh);
+  };
+  addDoorMesh(mats.matDoor, new THREE.BoxGeometry(0.96, 1.98, 0.09), 0.48, 1.34, 0, [0.8, 1.7]);
+  addDoorMesh(mats.matDoor, new THREE.CircleGeometry(0.48, 22, 0, Math.PI), 0.48, 2.33, 0.05);
   for (const dx of [-0.26, 0, 0.26]) {
-    addBox(batch, mats.matDoorDark, 0.035, 1.95, 0.03, HX + dx, 1.34, FZ + 0.085);
+    addDoorMesh(mats.matDoorDark, new THREE.BoxGeometry(0.035, 1.95, 0.03), 0.48 + dx, 1.34, 0.055);
   }
-  const doorWinRing = new THREE.TorusGeometry(0.155, 0.038, 6, 16);
-  addGeo(batch, mats.brass, doorWinRing, HX, 2.03, FZ + 0.1);
-  addGeo(batch, mats.glass, new THREE.CircleGeometry(0.135, 16), HX, 2.03, FZ + 0.095);
-  addSphere(batch, mats.brass, 0.06, HX + 0.34, 1.38, FZ + 0.12, { ws: 8, hs: 6 });
+  addDoorMesh(mats.brass, new THREE.TorusGeometry(0.155, 0.038, 6, 16), 0.48, 2.03, 0.07);
+  addDoorMesh(mats.glass, new THREE.CircleGeometry(0.135, 16), 0.48, 2.03, 0.065);
+  addDoorMesh(mats.brass, new THREE.SphereGeometry(0.06, 8, 6), 0.82, 1.38, 0.09);
+  scene.add(door);
   addBox(batch, mats.stone, 1.36, 0.09, 0.55, HX, 0.4, FZ + 0.3, { uv: [1.6, 0.5] });
 
   // Porch deck, steps and posts
@@ -325,7 +336,7 @@ export function buildCottage(ctx) {
     }
   }
 
-  return { smokeOrigin: new THREE.Vector3(7.55, 7.36, -9.95), porchLight: new THREE.Vector3(5.5 - 1.64, 2.36, -5.42), catSpot: new THREE.Vector3(4.38, 0.41, -6.4) };
+  return { smokeOrigin: new THREE.Vector3(7.55, 7.36, -9.95), porchLight: new THREE.Vector3(5.5 - 1.64, 2.36, -5.42), catSpot: new THREE.Vector3(4.38, 0.41, -6.4), door };
 }
 
 // ------------------------------------------------------------

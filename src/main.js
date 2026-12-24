@@ -658,10 +658,12 @@ let viewMode = 'body';
 function refreshViewVisibility() {
   const playing = mode === 'playing';
   const body = viewMode === 'body';
-  const fishing = state.tool === 'fishing';
+  const fishing = state.tool === 'fishing' && !world.inside;
   playerModel.root.visible = playing && !body;
   if (bodyRig) {
-    bodyRig.root.visible = playing && body && !sleeping && !fishing;
+    // Tools and hands stay tucked away inside the cottage so the cozy room
+    // and its furniture get the full view (the eye-level body cam remains).
+    bodyRig.root.visible = playing && body && !sleeping && !fishing && !world.inside;
   }
   if (fishingRig) {
     fishingRig.setRodVisible(playing && !sleeping && fishing, body);
@@ -872,13 +874,18 @@ function isPaused() {
 function cancelSceneTransition() {
   for (const id of transitionTimers) clearTimeout(id);
   transitionTimers = [];
+  clearTimeout(doorCloseTimer);
   transitioning = false;
   if (elSceneFade) elSceneFade.classList.remove('show');
+  world.setDoorOpen(false, true);
 }
 
+let doorCloseTimer = 0;
 function beginSceneTransition(midpoint, done) {
   if (transitioning) return;
   transitioning = true;
+  clearTimeout(doorCloseTimer);
+  world.setDoorOpen(true);
   player.vx = 0; player.vz = 0; player.speed = 0;
   clearFocusUI();
   keys.clear();
@@ -892,6 +899,8 @@ function beginSceneTransition(midpoint, done) {
       transitioning = false;
       transitionTimers = [];
       done();
+      // Let the blue door swing softly shut behind the player.
+      doorCloseTimer = setTimeout(() => { world.setDoorOpen(false); }, 420);
     }, 430));
   }, 360));
 }
@@ -1107,6 +1116,11 @@ function updateHint() {
       : fishing.phase === 'waiting'
         ? hintFor('Watch the bobber… wait for a sharp dip, then press E to reel it in.', 'Watch the bobber… wait for a sharp dip, then tap the action button to reel it in.')
         : hintFor('Fishing line out — hold steady and watch the bobber.', 'Fishing line out — hold steady and watch the bobber.');
+  } else if (state.tool === 'fishing') {
+    const atPond = Math.hypot(player.x - LAYOUT.POND.x, player.z - LAYOUT.POND.z) <= LAYOUT.POND.r + 2.35;
+    text = atPond
+      ? hintFor('Bamboo rod ready — press E to cast your line into Willow Pond.', 'Bamboo rod ready — tap the action button to cast into Willow Pond.')
+      : hintFor('Bamboo rod in hand — head to Willow Pond east of the farm stand and press E to fish.', 'Bamboo rod in hand — walk to Willow Pond and tap the action button to fish.');
   } else if (wild > 0 && state.stats.tilled === 0) {
     text = hintFor('Press 1 for the hoe, walk up to a wild bed and press E to till it.', 'Tap the hoe in the hotbar, walk up to a wild bed and tap the action button to till it.');
   } else if (empty > 0 && crops === 0 && state.stats.planted === 0) {
@@ -1128,8 +1142,6 @@ function updateHint() {
     text = hintFor('There are still wild beds to till — grab the hoe (1) and get your hands in the soil.', 'There are still wild beds to till — grab the hoe and get your hands in the soil.');
   } else if (ANIMALS.some((a) => state.animals[a.id] && state.animals[a.id].ready)) {
     text = hintFor('A farm friend has a fresh goodie to share — walk over and press E to collect it.', 'A farm friend has a fresh goodie to share — walk over and tap the action button to collect it.');
-  } else if (state.tool === 'fishing') {
-    text = hintFor('Willow Pond is just east of the farm stand — cast from the bank with E and wait for a bite.', 'Willow Pond is just east of the farm stand — cast from the bank with the action button.');
   } else if (!hasEnteredCottage) {
     text = hintFor('The blue door of Rosewood Cottage is open — step inside to rest, make tea or sleep until morning.', 'Step inside Rosewood Cottage to rest by the fire or sleep until morning.');
   } else {
@@ -2975,6 +2987,7 @@ function frame(now) {
   }
 
   updateGameCamera(dt);
+  world.updateDoor(dt);
   if (!paused && !sleeping) updateFishing(dt, visualTime);
   fishingRig.update(simDt, visualTime, camera, fishingRodKick);
 
