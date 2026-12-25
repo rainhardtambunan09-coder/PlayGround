@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+    <meta name="theme-color" content="#f4e9d3" />
+    <meta name="description" content="ReFarm — a cozy 3D farming simulator. Till the soil, sow seeds, water your crops and grow a little life you love." />
+    <title>ReFarm — A Cozy Farming Escape</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='16' fill='%232f5135'/%3E%3Cpath d='M32 49V29c0-8 5-15 16-16 1 10-4 18-13 19' fill='none' stroke='%23f6e7c4' stroke-width='5' stroke-linecap='round' stroke-linejoin='round'/%3E%3Cpath d='M32 38c-9 0-15-5-16-13 9-1 15 3 16 11' fill='%23e6b85c' stroke='%23f6e7c4' stroke-width='4' stroke-linejoin='round'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <!-- Icon sprite -->
+    <svg class="svg-sprite" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+      <defs>
+        <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19c0-8 5.5-13 14-13 0 8.5-5 14-13 14" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 19c3-5 7-8.5 11-10.5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+        <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.5v13l11-6.5z" fill="currentColor"/></symbol>
+        <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.6" fill="#f0be55" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="5.6" fill="none" stroke="currentColor" stroke-width="1.3" opacity=".55"/><path d="M12 8.2v7.6M9.7 10.3c.4-1 1.3-1.5 2.4-1.5 1.4 0 2.4.7 2.4 1.8 0 2.5-4.8 1.2-4.8 3.6 0 1 1 1.8 2.5 1.8 1.2 0 2.1-.5 2.5-1.5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></symbol>
+        <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.2" fill="currentColor"/><g stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M12 2.6v2.2M12 19.2v2.2M2.6 12h2.2M19.2 12h2.2M5.4 5.4l1.6 1.6M17 17l1.6 1.6M18.6 5.4L17 7M7 17l-1.6 1.6"/></g></symbol>
+        <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.4A8.4 8.4 0 0 1 9.6 4a8.5 8.5 0 1 0 10.4 10.4z" fill="currentColor"/><path d="M16.2 5.2l.5 1.4 1.4.5-1.4.5-.5 1.4-.5-1.4-1.4-.5 1.4-.5z" fill="currentColor"/></symbol>
+        <symbol id="i-sound" viewBox="0 0 24 24"><path d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5z" fill="currentColor"/><path d="M15.2 8.6a5 5 0 0 1 0 6.8M17.8 6.2a8.4 8.4 0 0 1 0 11.6" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+        <symbol id="i-mute" viewBox="0 0 24 24"><path d="M4 9.5v5h3.4L12 18.6V5.4L7.4 9.5z" fill="currentColor"/><path d="M15.5 9.5l5 5M20.5 9.5l-5 5" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+        <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M4 12h16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/><circle cx="16" cy="7" r="2" fill="currentColor"/><circle cx="8" cy="17" r="2" fill="currentColor"/><circle cx="14" cy="12" r="2" fill="currentColor"/></symbol>
+        <symbol id="i-close" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></symbol>
+        <symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M12 7.4V12l3.2 2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-hoe" viewBox="0 0 24 24"><path d="M5 20L18.4 5.2" fill="none" stroke="#a97444" stroke-width="2.3" stroke-linecap="round"/><path d="M13.2 4.2l6.6 5.6-3.2.6-1.9 3.2-5.2-5z" fill="#a9b6bd" stroke="#4e5a60" stroke-width="1.2" stroke-linejoin="round"/></symbol>
+        <symbol id="i-water" viewBox="0 0 24 24"><path d="M4 10.5h9.2v7.2a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 17.7z" fill="#6d9f92" stroke="#31584f" stroke-width="1.4"/><path d="M13.2 12.2l6.4-4.4v2.5l-6.4 4.2z" fill="#6d9f92" stroke="#31584f" stroke-width="1.4" stroke-linejoin="round"/><path d="M7.4 10.5V7.6a2 2 0 0 1 4 0v2.9" fill="none" stroke="#31584f" stroke-width="1.8" stroke-linecap="round"/><path d="M19.8 13.2c.6 1 1 1.6 1 2.2a1 1 0 0 1-2 0c0-.6.4-1.2 1-2.2z" fill="#8fc7d8"/></symbol>
+        <symbol id="i-wheat" viewBox="0 0 24 24"><path d="M12 21V7" fill="none" stroke="#b7863c" stroke-width="1.8" stroke-linecap="round"/><g fill="#efc25d" stroke="#b7863c" stroke-width="1.1"><ellipse cx="9.3" cy="7.6" rx="2.5" ry="3.4" transform="rotate(-28 9.3 7.6)"/><ellipse cx="14.7" cy="7.6" rx="2.5" ry="3.4" transform="rotate(28 14.7 7.6)"/><ellipse cx="9.6" cy="12" rx="2.3" ry="3.2" transform="rotate(-28 9.6 12)"/><ellipse cx="14.4" cy="12" rx="2.3" ry="3.2" transform="rotate(28 14.4 12)"/><ellipse cx="12" cy="4.8" rx="2.2" ry="3.2"/></g></symbol>
+        <symbol id="i-carrot" viewBox="0 0 24 24"><path d="M5 19.5c4.5-.7 9.2-4.4 11.4-8.8L11 6.3C7.4 10 5.6 14.8 5 19.5z" fill="#ef8c3c" stroke="#b85c20" stroke-width="1.4" stroke-linejoin="round"/><path d="M14.8 9.2l3.8-4.9M16 10.2l5-.8M14.3 7.6l.4-4.9" fill="none" stroke="#5c9a50" stroke-width="1.9" stroke-linecap="round"/><path d="M8.6 15.6l2 .9M11.6 12.2l1.6 1.3" stroke="#b85c20" stroke-width="1.2" stroke-linecap="round"/></symbol>
+        <symbol id="i-pumpkin" viewBox="0 0 24 24"><path d="M12 6.5c-1-2.2 0-3.7 2-4.3" fill="none" stroke="#5c8a46" stroke-width="2" stroke-linecap="round"/><ellipse cx="12" cy="13.8" rx="8.5" ry="6.8" fill="#eb8b3c" stroke="#a9541e" stroke-width="1.4"/><ellipse cx="8.2" cy="13.8" rx="3.6" ry="6.6" fill="#f29c4c" stroke="#a9541e" stroke-width="1.2"/><ellipse cx="15.8" cy="13.8" rx="3.6" ry="6.6" fill="#f29c4c" stroke="#a9541e" stroke-width="1.2"/><ellipse cx="12" cy="13.8" rx="2.6" ry="6.7" fill="#f5a24f" stroke="#a9541e" stroke-width="1.2"/></symbol>
+        <symbol id="i-seed" viewBox="0 0 24 24"><path d="M6 8.5h12l1.5 10.2a1.5 1.5 0 0 1-1.5 1.8H6a1.5 1.5 0 0 1-1.5-1.8z" fill="#dbc091" stroke="#8e6d43" stroke-width="1.5" stroke-linejoin="round"/><path d="M8 8.5c0-2.8 1.7-4.8 4-4.8s4 2 4 4.8" fill="none" stroke="#8e6d43" stroke-width="1.6" stroke-linecap="round"/><path d="M12 11.5c-1.8 1.3-2.7 3-2.7 4.8 0 .8 1 1.4 2.7 1.4s2.7-.6 2.7-1.4c0-1.8-.9-3.5-2.7-4.8z" fill="#6f9950" stroke="#446536" stroke-width="1.1"/></symbol>
+        <symbol id="i-bag" viewBox="0 0 24 24"><path d="M5 8.5h14l1.2 10a2 2 0 0 1-2 2.3H5.8a2 2 0 0 1-2-2.3z" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M8.5 9V7a3.5 3.5 0 0 1 7 0v2" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></symbol>
+        <symbol id="i-sparkle" viewBox="0 0 24 24"><path d="M12 3.5l1.9 5.4 5.6 1.9-5.6 1.9L12 18.5l-1.9-5.8-5.6-1.9 5.6-1.9z" fill="currentColor"/><path d="M19 15.5l.7 2 2 .7-2 .7-.7 2-.7-2-2-.7 2-.7z" fill="currentColor" opacity=".75"/></symbol>
+        <symbol id="i-heart" viewBox="0 0 24 24"><path d="M12 20.2S4.2 15.6 4.2 9.7A4.3 4.3 0 0 1 12 7.2a4.3 4.3 0 0 1 7.8 2.5c0 5.9-7.8 10.5-7.8 10.5z" fill="currentColor"/></symbol>
+        <symbol id="i-music" viewBox="0 0 24 24"><path d="M9.5 17.5V6.3l9-2v10.4" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><ellipse cx="6.8" cy="17.6" rx="2.8" ry="2.3" fill="currentColor"/><ellipse cx="15.8" cy="15" rx="2.8" ry="2.3" fill="currentColor"/></symbol>
+        <symbol id="i-home" viewBox="0 0 24 24"><path d="M4 11.4L12 4.5l8 6.9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M6 10.4v9h12v-9" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"/><path d="M10 19.4v-5.2h4v5.2" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/></symbol>
+        <symbol id="i-hand" viewBox="0 0 24 24"><path d="M8 12V5.8a1.5 1.5 0 0 1 3 0V11m0-5.7a1.5 1.5 0 0 1 3 0V11m0-4.4a1.5 1.5 0 0 1 3 0v6.6c0 4.1-2.5 7-6.2 7-2.8 0-4.7-1.5-6-4.6l-1.4-3.4a1.5 1.5 0 0 1 2.6-1.4L8 13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-arrow" viewBox="0 0 24 24"><path d="M5 12h13M13 6.5l5.5 5.5-5.5 5.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-reset" viewBox="0 0 24 24"><path d="M5 8.5V4.5m0 0h4m-4 0l2.9 2.8A7.5 7.5 0 1 1 4.8 13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+        <symbol id="i-egg" viewBox="0 0 24 24"><path d="M12 3.2c3.4 0 6.4 5 6.4 9.5A6.4 6.4 0 0 1 12 19.2a6.4 6.4 0 0 1-6.4-6.5c0-4.5 3-9.5 6.4-9.5z" fill="#fff7e6" stroke="#c9a26b" stroke-width="1.6"/><ellipse cx="9.7" cy="9.4" rx="1.3" ry="2" fill="#fff" opacity=".8" transform="rotate(-20 9.7 9.4)"/></symbol>
+        <symbol id="i-wool" viewBox="0 0 24 24"><path d="M6.2 16.7a3.4 3.4 0 0 1-1-6.3 3.7 3.7 0 0 1 5-4.6 3.6 3.6 0 0 1 6.1 1.2 3.4 3.4 0 0 1 2.2 6.2 3.5 3.5 0 0 1-5.1 4.4 3.7 3.7 0 0 1-7.2-.9z" fill="#fffaf0" stroke="#b6a58a" stroke-width="1.5"/><path d="M8.4 9.4c.8-.8 1.9-.9 2.8-.3M13.2 12.8c.9-.6 2-.5 2.7.2M8.7 14.4c.7.6 1.6.6 2.3 0" fill="none" stroke="#cfbfa5" stroke-width="1.3" stroke-linecap="round"/></symbol>
+        <symbol id="i-feather" viewBox="0 0 24 24"><path d="M19.5 4.5c-6.8-.6-11.6 2.9-13 8.9-.4 1.8-.2 3.4.3 4.7L4 21" fill="none" stroke="#7a6a55" stroke-width="1.7" stroke-linecap="round"/><path d="M19.5 4.5c1.1 6.5-2.4 11.6-8.6 12.6-1.8.3-3.4.1-4.5-.5.9-5.6 6.5-11.4 13.1-12.1z" fill="#f7efd9" stroke="#a99676" stroke-width="1.4" stroke-linejoin="round"/><path d="M16.9 7.6c-2.5.7-4.8 2.1-6.9 4.4M14.6 11.1c-1.6.3-3 1-4.4 2.1" fill="none" stroke="#c7b591" stroke-width="1.2" stroke-linecap="round"/></symbol>
+        <symbol id="i-paw" viewBox="0 0 24 24"><ellipse cx="12" cy="16.2" rx="4.6" ry="3.6" fill="currentColor"/><ellipse cx="6.2" cy="11.1" rx="2.1" ry="2.8" fill="currentColor" transform="rotate(-25 6.2 11.1)"/><ellipse cx="9.8" cy="7.2" rx="2.1" ry="2.9" fill="currentColor" transform="rotate(-8 9.8 7.2)"/><ellipse cx="14.2" cy="7.2" rx="2.1" ry="2.9" fill="currentColor" transform="rotate(8 14.2 7.2)"/><ellipse cx="17.8" cy="11.1" rx="2.1" ry="2.8" fill="currentColor" transform="rotate(25 17.8 11.1)"/></symbol>
+        <symbol id="i-bell" viewBox="0 0 24 24"><path d="M12 4.2c-3.3 0-5.2 2.4-5.2 5.5 0 3-1 4.6-2.3 6.2h15c-1.3-1.6-2.3-3.2-2.3-6.2 0-3.1-1.9-5.5-5.2-5.5z" fill="#eab759" stroke="#9a681f" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 4.2V2.8M9.3 18.2a2.8 2.8 0 0 0 5.4 0" fill="none" stroke="#9a681f" stroke-width="1.7" stroke-linecap="round"/><circle cx="12" cy="18.9" r="1.2" fill="#9a681f"/></symbol>
+        <symbol id="i-sprout" viewBox="0 0 24 24"><path d="M12 21v-9.2" fill="none" stroke="#4d7a42" stroke-width="2" stroke-linecap="round"/><path d="M12 12.8c-.2-3-2.4-5.2-6-5.4.1 3.5 2.3 5.5 6 5.4z" fill="#7ea656" stroke="#4d7a42" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 10c.2-3.4 2.5-5.9 6.6-6.1-.1 4-2.5 6.2-6.6 6.1z" fill="#94b968" stroke="#4d7a42" stroke-width="1.4" stroke-linejoin="round"/><path d="M7 21c1.4-1 3.2-1.5 5-1.5s3.6.5 5 1.5" fill="none" stroke="#8a6844" stroke-width="1.8" stroke-linecap="round"/></symbol>
+        <symbol id="i-treat" viewBox="0 0 24 24"><path d="M5 7.5h14l1.2 9.6a1.7 1.7 0 0 1-1.7 1.9H5.5a1.7 1.7 0 0 1-1.7-1.9z" fill="#e4c48d" stroke="#8e6d43" stroke-width="1.5" stroke-linejoin="round"/><path d="M8.2 7.5c.3-2 1.7-3.4 3.8-3.4s3.5 1.4 3.8 3.4" fill="none" stroke="#8e6d43" stroke-width="1.6" stroke-linecap="round"/><path d="M9.2 11.6c1.6.8 3.6.8 5.6 0M9.4 15c1.5.8 3.4.8 5.2 0" fill="none" stroke="#b89358" stroke-width="1.4" stroke-linecap="round"/></symbol>
+        <symbol id="i-book" viewBox="0 0 24 24"><path d="M4.5 5.6c2.6-.9 5.1-.7 7.5.7 2.4-1.4 4.9-1.6 7.5-.7v12.6c-2.6-.8-5.1-.6-7.5.8-2.4-1.4-4.9-1.6-7.5-.8z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M12 6.3v13" fill="none" stroke="currentColor" stroke-width="1.7"/><path d="M7.3 9.3c1.1-.2 2.1 0 3 .4M7.3 12.4c1.1-.2 2.1 0 3 .4M13.7 9.7c.9-.4 1.9-.6 3-.4M13.7 12.8c.9-.4 1.9-.6 3-.4" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
+        <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.6" fill="none" stroke="currentColor" stroke-width="1.9"/><path d="M12 2.8l1.2 2.1 2.4.4.5 2.3 2 1.4-.7 2.3.7 2.3-2 1.4-.5 2.3-2.4.4L12 21.2l-1.2-2.1-2.4-.4-.5-2.3-2-1.4.7-2.3-.7-2.3 2-1.4.5-2.3 2.4-.4z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></symbol>
+        <symbol id="i-gamepad" viewBox="0 0 24 24"><path d="M7.4 7.5h9.2a4.4 4.4 0 0 1 4.2 5.6l-.9 3.4a2.5 2.5 0 0 1-4.4 1L14.2 16H9.8l-1.3 1.5a2.5 2.5 0 0 1-4.4-1l-.9-3.4a4.4 4.4 0 0 1 4.2-5.6z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><path d="M8.2 10.4v3M6.7 11.9h3" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="15.2" cy="11.2" r="1" fill="currentColor"/><circle cx="17.2" cy="13.2" r="1" fill="currentColor"/></symbol>
+        <symbol id="i-star" viewBox="0 0 24 24"><path d="M12 3.4l2.6 5.5 6 .8-4.4 4.2 1.1 6-5.3-2.9-5.3 2.9 1.1-6-4.4-4.2 6-.8z" fill="currentColor"/></symbol>
+        <symbol id="i-fish" viewBox="0 0 24 24"><path d="M3.5 12c2.8-4 6.3-5.4 10.2-4.2 2 .6 3.6 1.8 4.8 3.2l2.5-2.4v6.8L18.5 13c-1.2 1.4-2.8 2.6-4.8 3.2-3.9 1.2-7.4-.2-10.2-4.2z" fill="#9cc3cd" stroke="#3f6972" stroke-width="1.5" stroke-linejoin="round"/><circle cx="8.3" cy="11.2" r="1.05" fill="#26383c"/><path d="M13.4 8.4c1 .7 1.6 1.6 2 3.1" fill="none" stroke="#e9f5f6" stroke-width="1.1" stroke-linecap="round" opacity=".8"/></symbol>
+        <symbol id="i-rod" viewBox="0 0 24 24"><path d="M4 20.6L18.6 4.2" fill="none" stroke="#a97444" stroke-width="2.2" stroke-linecap="round"/><path d="M18.6 4.2c1.9 2.5 1.6 5.7-.9 8-1.3 1.2-2.9 1.6-4.3 2.2" fill="none" stroke="#d8d0bf" stroke-width="1.1" stroke-linecap="round"/><circle cx="13.1" cy="14.8" r="2.05" fill="#d9513f" stroke="#7d2d22" stroke-width="1.1"/><path d="M13.1 12.7V11" fill="none" stroke="#6d5e4d" stroke-width="1.2" stroke-linecap="round"/><circle cx="7.4" cy="17" r="1.7" fill="#d9b07c" stroke="#7b5c33" stroke-width="1.1"/></symbol>
+        <symbol id="i-cam" viewBox="0 0 24 24"><rect x="3.2" y="6.6" width="17.6" height="12" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12.6" r="3.2" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="M7.4 6.6l1.1-2h7l1.1 2" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round"/></symbol>
+        <symbol id="i-radio" viewBox="0 0 24 24"><rect x="3.5" y="8.6" width="17" height="10.8" rx="2.4" fill="#d8b884" stroke="#7e633c" stroke-width="1.5"/><circle cx="9" cy="14" r="3.1" fill="#f6ecd6" stroke="#7e633c" stroke-width="1.4"/><circle cx="9" cy="14" r="1" fill="#7e633c"/><path d="M14.2 11.5h4M14.2 14h4M14.2 16.5h2.5M15 8.6l3.8-5" fill="none" stroke="#7e633c" stroke-width="1.5" stroke-linecap="round"/></symbol>
+        <symbol id="i-flame" viewBox="0 0 24 24"><path d="M12 3.2c.8 3 4.6 4.7 4.6 9a4.6 4.6 0 0 1-9.2 0c0-1.7.7-3 1.7-4.2.4 1.4 1 2 1.8 2.4-.2-2.8.2-5.1 1.1-7.2z" fill="#e8924c" stroke="#a65125" stroke-width="1.4" stroke-linejoin="round"/><path d="M12 14.2c1.4.6 2 1.6 2 2.6a2 2 0 0 1-4 0c0-1 1.2-1.6 2-2.6z" fill="#f6d37a"/></symbol>
+        <symbol id="i-cup" viewBox="0 0 24 24"><path d="M5 8.6h10.6v5.6a3.8 3.8 0 0 1-3.8 3.8H8.8A3.8 3.8 0 0 1 5 14.2z" fill="#f2e7d2" stroke="#7e633c" stroke-width="1.5"/><path d="M15.6 10.4h1.5a2.4 2.4 0 0 1 0 4.8h-1.5" fill="none" stroke="#7e633c" stroke-width="1.5"/><path d="M8.5 5.4c-.7.8-.7 1.5 0 2.2M12 4.8c-.7.8-.7 1.5 0 2.2" fill="none" stroke="#b9a486" stroke-width="1.3" stroke-linecap="round"/></symbol>
+        <symbol id="i-lantern" viewBox="0 0 24 24"><path d="M12 3v1.9M8.4 7.2h7.2M8.9 7.2c0-2 1.2-3.2 3.1-3.2s3.1 1.2 3.1 3.2" fill="none" stroke="#6d5e4d" stroke-width="1.7" stroke-linecap="round"/><path d="M8.6 7.2l-.9 10.5c-.1 1.1.8 2 1.9 2h4.8c1.1 0 2-.9 1.9-2l-.9-10.5z" fill="#f7d27e" stroke="#8a6a37" stroke-width="1.5" stroke-linejoin="round"/><path d="M12 9.4c1.4 1.2 2.2 2.4 2.2 3.8a2.2 2.2 0 0 1-4.4 0c0-1.4.8-2.6 2.2-3.8z" fill="#fff4ca" stroke="#d99a3a" stroke-width="1.1"/><path d="M7.6 20.4h8.8" fill="none" stroke="#8a6a37" stroke-width="1.8" stroke-linecap="round"/></symbol>
+      </defs>
+    </svg>
+
+    <div id="app">
+      <canvas id="game-canvas" aria-label="ReFarm 3D world"></canvas>
+      <div id="vignette" aria-hidden="true"></div>
+
+      <!-- Loading -->
+      <div id="loader">
+        <div class="loader-mark"><svg><use href="#i-leaf"/></svg></div>
+        <div class="loader-word">ReFarm</div>
+        <div class="loader-line"><span></span></div>
+        <p>Waking up the farm…</p>
+      </div>
+
+      <!-- Title screen -->
+      <section id="title-screen" class="screen hidden" aria-label="ReFarm title screen">
+        <div class="title-grain"></div>
+        <header class="title-top">
+          <div class="mini-brand"><span class="mini-brand-mark"><svg><use href="#i-leaf"/></svg></span><span>ReFarm</span></div>
+          <div class="title-top-note"><svg><use href="#i-heart"/></svg> Made for slow mornings</div>
+        </header>
+
+        <div class="title-content">
+          <div class="eyebrow"><span class="eyebrow-dot"></span> A COZY FARMING ESCAPE</div>
+          <h1 class="logo" aria-label="ReFarm">
+            <span class="logo-re">Re</span><span class="logo-farm">Farm</span>
+            <span class="logo-leaf"><svg><use href="#i-leaf"/></svg></span>
+          </h1>
+          <p class="tagline">Plant a little joy.<br/><em>Grow something wonderful.</em></p>
+          <p class="lede">A patch of soft earth, a warm kettle, and all the time in the world. Tend your beds, befriend the hens, sheep and ducks, and turn a little homestead into a home.</p>
+          <div class="title-actions">
+            <button id="btn-start" class="btn btn-primary btn-start" type="button">
+              <span class="btn-start-icon"><svg><use href="#i-play"/></svg></span>
+              <span class="btn-start-text"><strong>Start</strong><small id="start-sub">Begin a fresh farm</small></span>
+              <svg class="btn-arrow"><use href="#i-arrow"/></svg>
+            </button>
+            <div class="title-badges">
+              <span><svg><use href="#i-sparkle"/></svg> Auto-saves</span>
+              <span><svg><use href="#i-hand"/></svg> Touch &amp; gamepad ready</span>
+            </div>
+          </div>
+          <div class="title-features">
+            <div class="feature"><span class="feature-art art-wheat"><svg><use href="#i-wheat"/></svg></span><div><strong>Grow at your pace</strong><small>Wheat, carrots &amp; plump pumpkins</small></div></div>
+            <div class="feature"><span class="feature-art art-water"><svg><use href="#i-water"/></svg></span><div><strong>Listen to the land</strong><small>Real footsteps, birdsong &amp; soft strings</small></div></div>
+            <div class="feature"><span class="feature-art art-home"><svg><use href="#i-paw"/></svg></span><div><strong>Make it home</strong><small>A cottage, a pond &amp; new animal friends</small></div></div>
+          </div>
+        </div>
+
+        <footer class="title-footer">
+          <div class="title-controls"><kbd>WASD</kbd> move <span></span> <kbd>Drag</kbd> look <span></span> <kbd>E</kbd> interact <span></span> <kbd>1–8</kbd> tools <span></span> <kbd>I</kbd> satchel <span></span> <kbd>V</kbd> body cam</div>
+          <div class="title-version">Day one starts whenever you're ready</div>
+        </footer>
+      </section>
+
+      <!-- In-game HUD -->
+      <div id="hud" class="hidden">
+        <div class="hud-top">
+          <div class="hud-left">
+            <div class="brand-chip"><span class="brand-mark"><svg><use href="#i-leaf"/></svg></span><span>ReFarm</span></div>
+            <div class="day-chip" id="day-chip">
+              <span class="weather-icon" id="weather-icon"><svg><use href="#i-sun"/></svg></span>
+              <div class="day-text"><strong id="day-label">Day 1 · Spring</strong><span id="time-label">08:15 · Morning</span></div>
+              <div class="day-progress"><i id="day-progress-fill"></i></div>
+            </div>
+          </div>
+          <div class="hud-right">
+            <div class="stat-pill coin-pill" title="Coins"><svg class="coin-icon"><use href="#i-coin"/></svg><span id="coins-label">60</span></div>
+            <div class="stat-pill level-pill" title="Farm level">
+              <span class="level-badge" id="level-badge">1</span>
+              <div class="level-info"><span>Farm level</span><div class="xp-track"><i id="xp-fill"></i></div></div>
+            </div>
+            <button class="icon-btn" id="btn-view" type="button" aria-label="Switch camera view" title="Body cam / Classic view (V)"><svg id="view-icon"><use href="#i-cam"/></svg></button>
+            <button class="icon-btn" id="btn-sound" type="button" aria-label="Toggle sound"><svg id="sound-icon"><use href="#i-sound"/></svg></button>
+            <button class="icon-btn" id="btn-menu" type="button" aria-label="Open menu"><svg><use href="#i-menu"/></svg></button>
+          </div>
+        </div>
+
+        <aside class="quest-card" id="quest-card">
+          <button class="quest-head" id="quest-toggle" type="button" aria-expanded="true">
+            <span class="quest-title"><svg><use href="#i-sparkle"/></svg> Today's little list</span>
+            <span class="quest-chevron">⌄</span>
+          </button>
+          <div class="quest-body" id="quest-body">
+            <div id="quest-list"></div>
+            <div class="hint-strip"><span class="hint-bulb"><svg><use href="#i-leaf"/></svg></span><span id="hint-text">Pick a seed and head to the field.</span></div>
+          </div>
+        </aside>
+
+        <aside class="inventory-panel" id="inventory-panel" aria-label="Harvest satchel">
+          <button class="inv-head" id="inv-toggle" type="button" aria-expanded="true" aria-controls="inv-body">
+            <span class="inv-emblem"><svg><use href="#i-bag"/></svg></span>
+            <span class="inv-title"><strong>Harvest Satchel</strong><small id="inv-sub">16 slots · 0 items</small></span>
+            <span class="inv-total" title="Harvest crate value"><svg class="coin-icon"><use href="#i-coin"/></svg><span id="inv-total">0</span></span>
+            <span class="inv-chevron" aria-hidden="true">⌄</span>
+          </button>
+          <div class="inv-body" id="inv-body">
+            <div class="inv-grid" id="inv-grid"></div>
+            <div class="inv-foot"><span><kbd>I</kbd> toggle pack</span><span id="inv-seed-note">Seeds: 0</span></div>
+          </div>
+        </aside>
+
+        <div id="toast-stack" aria-live="polite"></div>
+        <div id="world-label" class="world-label"><span class="wl-name" id="wl-name">Soil</span><span class="wl-status" id="wl-status">Tilled</span><span class="wl-action" id="wl-action"><kbd>E</kbd> Sow</span></div>
+        <div id="controls-hint" class="controls-hint">
+          <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> move</span>
+          <span><kbd>Shift</kbd> run</span>
+          <span><kbd>Drag</kbd> look</span>
+          <span><kbd>Scroll</kbd> zoom</span>
+          <span><kbd>V</kbd> view</span>
+        </div>
+
+        <div class="hotbar-wrap">
+          <div class="hotbar" id="hotbar" role="toolbar" aria-label="Tools and seeds">
+            <button class="slot" data-slot="hoe" type="button" aria-label="Hoe">
+              <span class="slot-key">1</span><span class="slot-icon"><svg><use href="#i-hoe"/></svg></span><span class="slot-name">Hoe</span>
+            </button>
+            <button class="slot" data-slot="water" type="button" aria-label="Watering can">
+              <span class="slot-key">2</span><span class="slot-icon"><svg><use href="#i-water"/></svg></span><span class="slot-name">Water</span>
+              <span class="slot-meter"><i id="water-fill"></i></span><span class="slot-count" id="water-count">8/8</span>
+            </button>
+            <span class="slot-divider" aria-hidden="true"></span>
+            <button class="slot" data-slot="wheat" type="button" aria-label="Wheat seeds">
+              <span class="slot-key">3</span><span class="slot-icon"><svg><use href="#i-wheat"/></svg></span><span class="slot-name">Wheat</span><span class="slot-count" id="count-wheat">0</span>
+            </button>
+            <button class="slot" data-slot="carrot" type="button" aria-label="Carrot seeds">
+              <span class="slot-key">4</span><span class="slot-icon"><svg><use href="#i-carrot"/></svg></span><span class="slot-name">Carrot</span><span class="slot-count" id="count-carrot">0</span>
+            </button>
+            <button class="slot" data-slot="pumpkin" type="button" aria-label="Pumpkin seeds">
+              <span class="slot-key">5</span><span class="slot-icon"><svg><use href="#i-pumpkin"/></svg></span><span class="slot-name">Pumpkin</span><span class="slot-count" id="count-pumpkin">0</span>
+            </button>
+            <button class="slot" data-slot="fishing" type="button" aria-label="Fishing rod">
+              <span class="slot-key">6</span><span class="slot-icon"><svg><use href="#i-rod"/></svg></span><span class="slot-name">Fish</span><span class="slot-count" id="count-fish">0</span>
+            </button>
+            <span class="slot-divider slim" aria-hidden="true"></span>
+            <button class="slot" data-slot="lantern" type="button" aria-label="Lantern">
+              <span class="slot-key">7</span><span class="slot-icon"><svg><use href="#i-lantern"/></svg></span><span class="slot-name">Lantern</span>
+            </button>
+            <button class="slot" data-slot="hand" type="button" aria-label="Empty hands">
+              <span class="slot-key">8</span><span class="slot-icon"><svg><use href="#i-hand"/></svg></span><span class="slot-name">Hands</span>
+            </button>
+          </div>
+          <div class="hotbar-caption" id="hotbar-caption">Hoe in hand — till wild soil into soft beds</div>
+        </div>
+
+        <div id="joystick" class="joystick" aria-hidden="true">
+          <div class="joystick-ring"><span class="joystick-nub" id="joystick-knob"><svg><use href="#i-leaf"/></svg></span></div>
+        </div>
+
+        <div class="action-wrap" id="action-wrap">
+          <button id="action-btn" class="action-btn" type="button" aria-label="Interact">
+            <span class="action-glow"></span>
+            <span class="action-icon" id="action-icon"><svg><use href="#i-hand"/></svg></span>
+            <kbd id="action-key">E</kbd>
+          </button>
+          <span class="action-name" id="action-name">Interact</span>
+        </div>
+      </div>
+
+      <!-- Farm stand / shop modal -->
+      <div id="modal-shop" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="shop-title">
+        <div class="modal-card shop-card">
+          <button class="modal-close" data-close="modal-shop" type="button" aria-label="Close farm stand"><svg><use href="#i-close"/></svg></button>
+          <header class="shop-head">
+            <div class="shop-sign"><span class="shop-sign-icon"><svg><use href="#i-bag"/></svg></span><div><span class="modal-eyebrow">Honest Acres Market</span><h2 id="shop-title">The Farm Stand</h2></div></div>
+            <div class="stat-pill coin-pill"><svg class="coin-icon"><use href="#i-coin"/></svg><span id="shop-coins">60</span></div>
+          </header>
+          <div class="shop-grid">
+            <section class="shop-section crate-section">
+              <div class="section-title"><h3>Your harvest crate</h3><span class="section-note">Fresh from field &amp; yard</span></div>
+              <div id="crate-list" class="crate-list"></div>
+              <div class="sell-row">
+                <div class="sell-total"><span>Total at market</span><strong><svg class="coin-icon"><use href="#i-coin"/></svg><span id="crate-total">0</span></strong></div>
+                <button id="btn-sell" class="btn btn-primary btn-sell" type="button">Sell harvest</button>
+              </div>
+            </section>
+            <section class="shop-section seeds-section">
+              <div class="shop-tabs" role="tablist" aria-label="Farm stand shelves">
+                <button class="shop-tab active" data-shop-tab="seeds" type="button" role="tab" aria-selected="true"><svg><use href="#i-seed"/></svg><span>Seeds</span></button>
+                <button class="shop-tab" data-shop-tab="care" type="button" role="tab" aria-selected="false"><svg><use href="#i-paw"/></svg><span>Animal care</span></button>
+                <button class="shop-tab" data-shop-tab="upgrades" type="button" role="tab" aria-selected="false"><svg><use href="#i-sparkle"/></svg><span>Upgrades</span></button>
+              </div>
+              <div class="shop-panel" data-shop-panel="seeds">
+                <div class="section-title"><h3>Seeds &amp; supplies</h3><span class="section-note">For tomorrow's harvest</span></div>
+                <div id="seed-list" class="seed-list"></div>
+              </div>
+              <div class="shop-panel hidden" data-shop-panel="care">
+                <div class="section-title"><h3>Farm treats &amp; tonics</h3><span class="section-note">A little spoiling</span></div>
+                <div id="care-list" class="care-list"></div>
+              </div>
+              <div class="shop-panel hidden" data-shop-panel="upgrades">
+                <div class="section-title"><h3>Little upgrades</h3><span class="section-note">Make every day easier</span></div>
+                <div id="upgrade-list" class="upgrade-list"></div>
+              </div>
+            </section>
+          </div>
+          <footer class="shop-foot"><svg><use href="#i-leaf"/></svg> Every purchase helps a little farm grow.</footer>
+        </div>
+      </div>
+
+      <!-- Pause / settings modal -->
+      <div id="modal-menu" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="menu-title">
+        <div class="modal-card menu-card">
+          <button class="modal-close" data-close="modal-menu" type="button" aria-label="Close menu"><svg><use href="#i-close"/></svg></button>
+          <header class="menu-head">
+            <div class="menu-head-main">
+              <span class="menu-emblem"><svg><use href="#i-leaf"/></svg></span>
+              <div>
+                <span class="modal-eyebrow">A quiet pause</span>
+                <h2 id="menu-title">The Farmhouse</h2>
+                <p id="menu-sub">Take a breath. The carrots will wait.</p>
+              </div>
+            </div>
+            <div class="menu-head-chips" id="menu-chips"></div>
+          </header>
+          <div class="menu-tabs" role="tablist" aria-label="Farmhouse menu sections">
+            <button class="menu-tab active" data-menu-tab="settings" type="button" role="tab" aria-selected="true"><svg><use href="#i-gear"/></svg><span>Settings</span></button>
+            <button class="menu-tab" data-menu-tab="journal" type="button" role="tab" aria-selected="false"><svg><use href="#i-book"/></svg><span>Farm journal</span></button>
+            <button class="menu-tab" data-menu-tab="guide" type="button" role="tab" aria-selected="false"><svg><use href="#i-paw"/></svg><span>How to farm</span></button>
+          </div>
+
+          <div class="menu-panel" data-menu-panel="settings" role="tabpanel">
+            <div class="menu-grid settings-grid">
+              <section class="menu-section">
+                <h3>Sound &amp; music</h3>
+                <p class="section-lead">A soft soundtrack and real footsteps, all made live as you play.</p>
+                <div class="setting-row">
+                  <span><span class="setting-icon sound"><svg><use href="#i-sound"/></svg></span><span><strong>Sound effects</strong><small>Footsteps, tools &amp; animal friends</small></span></span>
+                  <button class="switch" id="toggle-sound" type="button" role="switch" aria-checked="true" aria-label="Sound effects"><i></i></button>
+                </div>
+                <div class="setting-row">
+                  <span><span class="setting-icon sound"><svg><use href="#i-music"/></svg></span><span><strong>Gentle music</strong><small>Hand-plucked strings for slow mornings</small></span></span>
+                  <button class="switch" id="toggle-music" type="button" role="switch" aria-checked="true" aria-label="Gentle music"><i></i></button>
+                </div>
+              </section>
+              <section class="menu-section">
+                <h3>Display &amp; performance</h3>
+                <p class="section-lead">Pick what suits your screen, or let ReFarm choose for you.</p>
+                <div class="setting-row quality-row">
+                  <span><span class="setting-icon"><svg><use href="#i-sparkle"/></svg></span><span><strong>Graphics quality</strong><small id="quality-note">Balanced automatically</small></span></span>
+                  <div class="segmented" id="quality-seg" role="group" aria-label="Graphics quality">
+                    <button type="button" data-quality="auto" class="active">Auto</button>
+                    <button type="button" data-quality="high">High</button>
+                    <button type="button" data-quality="low">Lite</button>
+                  </div>
+                </div>
+                <div class="menu-controls-mini">
+                  <span><kbd>WASD</kbd> Move</span>
+                  <span><kbd>Shift</kbd> Run</span>
+                  <span><kbd>E</kbd> Interact</span>
+                  <span><kbd>1–8</kbd> Tools</span>
+                  <span><kbd>I</kbd> Satchel</span>
+                  <span><kbd>P</kbd> Menu</span>
+                  <span><kbd>V</kbd> View</span>
+                </div>
+              </section>
+            </div>
+          </div>
+
+          <div class="menu-panel hidden" data-menu-panel="journal" role="tabpanel">
+            <div class="journal-top">
+              <section class="menu-section journal-level">
+                <div class="journal-level-head">
+                  <span class="level-badge big" id="menu-level-badge">1</span>
+                  <div><h3 id="menu-level-title">Sprouting Farmer</h3><small id="menu-level-sub">0 / 36 XP to next level</small></div>
+                </div>
+                <div class="menu-xp-track"><i id="menu-xp-fill"></i></div>
+                <div class="menu-stats" id="menu-stats"></div>
+              </section>
+              <section class="menu-section journal-friends">
+                <div class="section-title"><h3>Farm friends</h3><span class="section-note" id="menu-friends-note">7 companions</span></div>
+                <div class="friend-list" id="menu-friends"></div>
+              </section>
+            </div>
+          </div>
+
+          <div class="menu-panel hidden" data-menu-panel="guide" role="tabpanel">
+            <div class="guide-grid">
+              <section class="menu-section">
+                <h3>Field &amp; harvest</h3>
+                <ul class="how-list">
+                  <li><span class="how-icon"><svg><use href="#i-hoe"/></svg></span><div><strong>Till, sow &amp; tend</strong><small>Hold the hoe (<kbd>1</kbd>) and press <kbd>E</kbd> on a wild bed. Pick a seed packet (<kbd>3</kbd>–<kbd>5</kbd>) to sow, then water it with the can (<kbd>2</kbd>).</small></div></li>
+                  <li><span class="how-icon"><svg><use href="#i-wheat"/></svg></span><div><strong>Harvest &amp; sell</strong><small>Ripe crops sparkle — press <kbd>E</kbd> to tuck them into your crate, then sell them at the farm stand.</small></div></li>
+                  <li><span class="how-icon"><svg><use href="#i-sprout"/></svg></span><div><strong>Keep things growing</strong><small>Crops only grow while their soil is damp. Refill your can at the old stone well or Willow Pond whenever it runs low.</small></div></li>
+                  <li><span class="how-icon"><svg><use href="#i-home"/></svg></span><div><strong>Step inside Rosewood Cottage</strong><small>The blue door opens a warm room with a patchwork bed, crackling hearth, kettle and little radio. Sleep in the bed to start a fresh morning — crops keep growing and your can refills.</small></div></li>
+                  <li><span class="how-icon"><svg><use href="#i-rod"/></svg></span><div><strong>Fish Willow Pond</strong><small>Hold the fishing rod (<kbd>6</kbd>) by the pond and press <kbd>E</kbd> to cast. Watch the bobber — when a fish bites, press <kbd>E</kbd> again to reel it in. Five species live here, from Bluegill to the legendary Old Whiskers.</small></div></li>
+                  <li><span class="how-icon"><svg><use href="#i-water"/></svg></span><div><strong>Wade &amp; swim in Willow Pond</strong><small>Walk straight into the water to wade in and swim — the pond slows you to a gentle paddle. Flick on the lantern (<kbd>7</kbd>) for evening swims, and press <kbd>I</kbd> to open your 16-slot Harvest Satchel.</small></div></li>
+                </ul>
+              </section>
+              <section class="menu-section">
+                <h3>Friends &amp; comforts</h3>
+                <ul class="how-list">
+                  <li><span class="how-icon"><svg><use href="#i-paw"/></svg></span><div><strong>Meet the farm friends</strong><small>Hens peck by the coop, sheep graze the south meadow and ducks paddle on Willow Pond. Press <kbd>E</kbd> beside them to collect eggs, wool and feathers — or simply give a cuddle.</small></div></li>
+                  <li><span class="how-icon"><svg><use href="#i-egg"/></svg></span><div><strong>Goodies in your crate</strong><small>Eggs, fluffy wool and soft feathers share your harvest crate and sell at the farm stand alongside your crops.</small></div></li>
+                  <li><span class="how-icon"><svg><use href="#i-treat"/></svg></span><div><strong>Spoil them a little</strong><small>Animal treats and compost tonics live on the farm stand's Animal care shelf, along with handy upgrades.</small></div></li>
+                  <li><span class="how-icon"><svg><use href="#i-book"/></svg></span><div><strong>Check your journal</strong><small>Visit the Farm journal tab for your level, harvest totals and each friend's next goodie.</small></div></li>
+                </ul>
+              </section>
+            </div>
+            <section class="menu-section controls-card">
+              <h3>Controls at a glance</h3>
+              <div class="controls-grid">
+                <div>
+                  <span class="controls-label">Keyboard</span>
+                  <div class="control-chips"><span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> Move</span><span><kbd>Shift</kbd> Run</span><span><kbd>E</kbd> Interact</span><span><kbd>1–8</kbd> Tools</span><span><kbd>I</kbd> Satchel</span><span><kbd>Q</kbd> Cycle tool</span><span><kbd>V</kbd> Body cam</span><span><kbd>Esc</kbd> Menu</span></div>
+                </div>
+                <div>
+                  <span class="controls-label">Mouse &amp; touch</span>
+                  <div class="control-chips"><span>Drag to look</span><span>Scroll or pinch to zoom</span><span>Tap the camera button to swap views</span><span>Tap the hotbar &amp; action button on touch screens</span></div>
+                </div>
+                <div>
+                  <span class="controls-label">Gamepad</span>
+                  <div class="control-chips"><span><kbd>A</kbd> Interact</span><span><kbd>LB</kbd>/<kbd>RB</kbd> Tools</span><span><kbd>B</kbd>/<kbd>Start</kbd> Menu</span><span>Left stick to move</span><span><kbd>Y</kbd> Body cam</span></div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <footer class="menu-actions">
+            <button class="btn btn-ghost" id="btn-to-title" type="button">Save &amp; title screen</button>
+            <button class="btn btn-ghost btn-danger" id="btn-reset" type="button"><svg><use href="#i-reset"/></svg> Reset farm</button>
+            <button class="btn btn-primary btn-resume" id="btn-resume" type="button">Back to the farm <svg><use href="#i-arrow"/></svg></button>
+          </footer>
+        </div>
+      </div>
+
+      <div id="scene-fade" aria-hidden="true"></div>
+      <div id="sleep-overlay" aria-hidden="true"><div class="sleep-inner"><svg><use href="#i-moon"/></svg><span id="sleep-text">Sweet dreams…</span></div></div>
+    </div>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
