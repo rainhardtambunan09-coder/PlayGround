@@ -315,6 +315,7 @@ const elBtnReset = $('#btn-reset');
 const elBtnResume = $('#btn-resume');
 const elSleepOverlay = $('#sleep-overlay');
 const elSleepText = $('#sleep-text');
+const elPondTint = $('#pond-tint');
 const elInventoryPanel = $('#inventory-panel');
 const elInvToggle = $('#inv-toggle');
 const elInvBody = $('#inv-body');
@@ -711,6 +712,7 @@ const player = {
   heading: Math.PI, speed: 0, vx: 0, vz: 0,
   faceYaw: 0, faceTimer: 0,
   swimming: false, sink: 0,
+  dive: 0, diving: false, submerged: 0, floatY: 0,
 };
 
 // Soft lantern light carried when the lantern tool is selected.
@@ -720,6 +722,23 @@ let swimStrokeT = 0;
 let swimWasIn = false;
 let swimToastT = 0;
 let pondToastShown = false;
+let diveTouch = false;
+let diveWasHeld = false;
+let swimIdleT = 0;
+let swimUnderWas = false;
+let bubbleT = 0.3;
+let underwaterAlpha = 0;
+
+function clearSwimState() {
+  diveTouch = false;
+  diveWasHeld = false;
+  swimUnderWas = false;
+  swimIdleT = 0;
+  bubbleT = 0.3;
+  player.dive = 0;
+  player.diving = false;
+  player.submerged = 0;
+}
 
 let movePhase = 0;
 let animAmp = 0;
@@ -995,7 +1014,7 @@ function enterCottage() {
     world.setRadio(state.radio);
     player.x = I.entry.x; player.z = I.entry.z;
     player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
-    player.swimming = false; player.sink = 0; swimWasIn = false; swimStrokeT = 0;
+    player.swimming = false; player.sink = 0; swimWasIn = false; swimStrokeT = 0; clearSwimState();
     player.y = world.heightAt(player.x, player.z);
     player.heading = I.entry.yaw + Math.PI;
     cam.yaw = I.entry.yaw;
@@ -1025,7 +1044,7 @@ function exitCottage() {
     world.setInterior(false);
     player.x = I.exit.x; player.z = I.exit.z;
     player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
-    player.swimming = false; player.sink = 0; swimWasIn = false; swimStrokeT = 0;
+    player.swimming = false; player.sink = 0; swimWasIn = false; swimStrokeT = 0; clearSwimState();
     world.resolve(player, 0.42);
     player.y = world.heightAt(player.x, player.z);
     player.heading = I.exit.yaw + Math.PI;
@@ -1196,9 +1215,13 @@ function updateHint() {
   if (world.inside) {
     text = hintFor('Rosewood Cottage — warm up by the hearth, tune the radio, or sleep in the bed to start a new morning.', 'Rosewood Cottage — walk to the hearth, radio, kettle or bed and tap the action button.');
   } else if (player.swimming) {
-    text = state.tool === 'fishing'
-      ? hintFor('Paddling in Willow Pond — wade back to the bank to cast your line.', 'Paddling in Willow Pond — swim back to the bank to fish.')
-      : hintFor('Swimming in Willow Pond — paddle with WASD. Flick on the lantern (7) for an evening dip.', 'Swimming in Willow Pond — paddle with the joystick. Wade back to the bank whenever you like.');
+    if (player.submerged > 0.32) {
+      text = hintFor('Underwater in Willow Pond — release Space to float back up and catch your breath.', 'Underwater in Willow Pond — let go of the action button to float back up and catch your breath.');
+    } else if (state.tool === 'fishing') {
+      text = hintFor('Paddling in Willow Pond — wade back to the bank to cast your line. Hold Space to dive.', 'Paddling in Willow Pond — swim back to the bank to fish. Hold the action button to dive.');
+    } else {
+      text = hintFor('Swimming in Willow Pond — paddle with WASD, hold Space to dive. Flick on the lantern (7) for an evening dip.', 'Swimming in Willow Pond — paddle with the joystick, hold the action button to dive.');
+    }
   } else if (state.tool === 'fishing' && fishing.phase !== 'idle') {
     text = fishing.phase === 'bite'
       ? hintFor('A fish is biting! Press E to reel it in before it slips away.', 'A fish is biting! Tap the action button to reel it in!')
@@ -1435,7 +1458,12 @@ function updateAllHUD(animateCoins = false) {
 // ------------------------------------------------------------
 function updateActionUI(desc) {
   let icon, name, active = false;
-  if (desc) {
+  if (player.swimming && !world.inside) {
+    // While swimming, the action button / Space doubles as the dive control.
+    icon = 'water';
+    name = player.diving ? 'Diving…' : (isTouchUI() ? 'Hold to dive' : 'Hold Space to dive');
+    active = true;
+  } else if (desc) {
     icon = desc.icon || TOOL_ICON[state.tool];
     if (desc.action) { name = desc.action; active = true; }
     else name = desc.status;
@@ -1503,6 +1531,15 @@ function findPlayerFocus() {
 }
 
 function updateFocusUI() {
+  if (player.swimming && !world.inside) {
+    // Keep the pond uncluttered while paddling — only the dive prompt shows.
+    currentFocus = null;
+    currentDesc = null;
+    world.setHoveredPlot(-1);
+    setWorldLabel(null);
+    updateActionUI(null);
+    return;
+  }
   const focus = findPlayerFocus();
   currentFocus = focus;
   world.setHoveredPlot(focus && focus.type === 'plot' ? focus.plot.id : -1);
@@ -1566,7 +1603,7 @@ function queueSave() {
 // ------------------------------------------------------------
 // Gameplay: focus descriptions & actions
 // ------------------------------------------------------------
-const gamepad = { x: 0, y: 0, run: false };
+const gamepad = { x: 0, y: 0, run: false, dive: false };
 let stepDist = 0;
 
 // ------------------------------------------------------------
@@ -2081,6 +2118,7 @@ function performAction(desc, focus) {
 
 function doAction() {
   if (mode !== 'playing' || isPaused()) return;
+  if (player.swimming && !world.inside) return;
   if (actionCooldown > 0.001) return;
   const focus = findPlayerFocus();
   const desc = describeFocus(focus);
@@ -2355,7 +2393,7 @@ function resetFarm() {
   fishingRig.reset();
   player.x = LAYOUT.START.x; player.z = LAYOUT.START.z;
   player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
-  player.swimming = false; player.sink = 0; swimWasIn = false; swimStrokeT = 0;
+  player.swimming = false; player.sink = 0; swimWasIn = false; swimStrokeT = 0; clearSwimState();
   pondToastShown = false;
   setInventoryCollapsed(coarsePointer || window.innerWidth <= 760 || window.innerHeight <= 560);
   player.heading = Math.PI;
@@ -2587,19 +2625,21 @@ function animatePlayer(dt, time, runRatio) {
   const idle = 1 - Math.min(1, animAmp * 2.2);
   if (player.swimming) {
     // Relaxed breaststroke: gentle flutter kick and alternating paddling arms.
-    const pad = 0.38 + Math.min(1, animAmp) * 0.42;
+    // Holding dive tips the body forward and sweeps the arms down.
+    const diveK = clamp((player.dive || 0) / 1.15, 0, 1);
+    const pad = 0.38 + Math.min(1, animAmp) * 0.42 * (1 - diveK * 0.55);
     const stroke = Math.sin(movePhase * 1.65);
-    m.legs[0].rotation.x = stroke * 0.34;
-    m.legs[1].rotation.x = -stroke * 0.34;
-    m.armL.rotation.x = -0.92 + stroke * pad;
-    m.armL.rotation.z = 0.3;
-    m.armR.rotation.x = -0.92 - stroke * pad;
-    m.armR.rotation.z = -0.3;
-    m.visual.position.y = Math.sin(time * 2.2) * 0.022 * Math.min(1, animAmp + 0.4);
-    m.visual.rotation.x = 0.14 + 0.2 * Math.min(1, animAmp);
-    m.visual.rotation.z = Math.sin(movePhase * 0.85) * 0.045 * Math.min(1, animAmp);
+    m.legs[0].rotation.x = stroke * 0.34 * (1 - diveK * 0.45);
+    m.legs[1].rotation.x = -stroke * 0.34 * (1 - diveK * 0.45);
+    m.armL.rotation.x = -0.92 - diveK * 0.85 + stroke * pad;
+    m.armL.rotation.z = 0.3 - diveK * 0.08;
+    m.armR.rotation.x = -0.92 - diveK * 0.85 - stroke * pad;
+    m.armR.rotation.z = -0.3 + diveK * 0.08;
+    m.visual.position.y = Math.sin(time * 2.2) * 0.022 * Math.min(1, animAmp + 0.4) * (1 - diveK * 0.5);
+    m.visual.rotation.x = 0.14 + 0.2 * Math.min(1, animAmp) + diveK * 0.95;
+    m.visual.rotation.z = Math.sin(movePhase * 0.85) * 0.045 * Math.min(1, animAmp) * (1 - diveK * 0.6);
     m.head.rotation.y = Math.sin(time * 0.55) * 0.12 * idle;
-    m.head.rotation.x = -0.07;
+    m.head.rotation.x = -0.07 + diveK * 0.3;
     m.torso.rotation.y = 0;
     m.torso.rotation.z = 0;
     return;
@@ -2648,24 +2688,55 @@ function updatePlayer(dt) {
   const actualSpeed = dt > 0 ? Math.hypot(dx, dz) / dt : 0;
   const pi = world.inside ? null : world.pondInfo(player.x, player.z);
   const inWater = !!pi && pi.inWater;
-  const sinkTarget = pi ? pi.depth : 0;
   const groundY = world.heightAt(player.x, player.z);
+  const waterY = world.waterY;
+  const floatY = waterY - 0.93;
+  let floatAllowed = false;
   if (world.inside) {
-    player.sink = 0;
     player.y = groundY;
   } else if (inWater) {
-    player.sink = damp(player.sink, sinkTarget, 9, dt);
-    if (player.sink < 0.002) player.sink = 0;
-    const bob = Math.sin(movePhase * 1.4) * 0.032 * (0.35 + Math.min(1, actualSpeed / 2));
-    const targetY = groundY - 0.62 * player.sink + bob;
-    player.y = Math.abs(targetY - player.y) < 0.001 ? targetY : damp(player.y, targetY, 14, dt);
+    // The pond is wading-shallow at the bank and deep in the middle. Once the
+    // water is chest-deep you float, and holding dive swims down to the basin.
+    floatAllowed = pi.depth > 0.85;
+    const diveHeld = keys.has('Space') || keys.has('ShiftLeft') || keys.has('ShiftRight') || keys.has('KeyC') || diveTouch || gamepad.dive;
+    if (floatAllowed) {
+      const maxDive = Math.min(1.9, Math.max(0, floatY - groundY - 0.16));
+      if (diveHeld && !diveWasHeld && player.dive < 0.05) {
+        audio.dive(1);
+        world.burst('water', player.x, waterY + 0.02, player.z, { n: 12, spread: 0.8 });
+      }
+      bubbleT -= dt;
+      if (diveHeld && bubbleT <= 0) {
+        bubbleT = 0.55 + Math.random() * 0.6;
+        audio.bubbles(0.55 + Math.random() * 0.35);
+        world.burst('water', player.x, waterY - 0.25, player.z, { n: 3, spread: 0.35 });
+      }
+      if (!diveHeld) bubbleT = Math.max(bubbleT, 0.25);
+      diveWasHeld = diveHeld;
+    } else {
+      diveWasHeld = false;
+      bubbleT = 0.3;
+    }
+    const diving = diveHeld && floatAllowed;
+    const diveTarget = diving ? Math.min(1.9, Math.max(0, floatY - groundY - 0.16)) : 0;
+    player.dive = damp(player.dive, diveTarget, diving ? 2.7 : 3.6, dt);
+    if (player.dive < 0.004) player.dive = 0;
+    player.diving = diving || player.dive > 0.08;
+    const bob = Math.sin(movePhase * 1.4) * 0.032 * (0.35 + Math.min(1, actualSpeed / 2)) * (1 - Math.min(1, player.dive / 1.1));
+    let targetY = floatAllowed ? floatY - player.dive + bob : groundY + bob * 0.25;
+    targetY = Math.max(targetY, groundY + 0.1);
+    player.y = Math.abs(targetY - player.y) < 0.001 ? targetY : damp(player.y, targetY, floatAllowed ? 12 : 14, dt);
   } else {
-    // Step straight back onto dry ground so no sunken offset lingers on land.
-    player.sink = 0;
+    // Step straight back onto dry ground so no dive offset lingers on land.
+    clearSwimState();
     player.y = groundY;
   }
+  player.sink = 0;
+  player.floatY = floatY;
   player.speed = actualSpeed;
   player.swimming = inWater;
+  const eyeY = player.y + (viewMode === 'body' ? BODY_EYE : 1.35);
+  player.submerged = inWater ? clamp((waterY + 0.045 - eyeY) / 0.62, 0, 1) : 0;
 
   // Splash on entering or leaving the pond, and a one-time friendly nudge.
   if (inWater !== swimWasIn) {
@@ -2673,17 +2744,32 @@ function updatePlayer(dt) {
     swimWasIn = inWater;
     if (entering) {
       audio.splash(0.95);
-      world.burst('water', player.x, 0.14, player.z, { n: 18, spread: 1.0 });
+      world.burst('water', player.x, waterY + 0.05, player.z, { n: 18, spread: 1.0 });
       swimStrokeT = 0;
+      diveWasHeld = false;
+      bubbleT = 0.3;
       if (!pondToastShown) {
         pondToastShown = true;
-        toast('A dip in Willow Pond', { sub: hintFor('Paddle with WASD — wade back onto the bank to fish or refill your can.', 'Use the joystick to paddle — head back to the bank to fish or refill your can.'), icon: 'water' });
+        toast('A dip in Willow Pond', { sub: hintFor('Paddle with WASD and hold Space to dive. Wade back to the bank to fish.', 'Paddle with the joystick and hold the gold button to dive. Wade back to the bank to fish.'), icon: 'water' });
       }
       updateHint();
     } else {
       audio.splash(0.55);
-      world.burst('water', player.x, 0.12, player.z, { n: 10, spread: 0.75 });
+      world.burst('water', player.x, waterY + 0.05, player.z, { n: 10, spread: 0.75 });
+      clearSwimState();
       updateHint();
+    }
+  }
+
+  // A little splash when you break back through the surface.
+  if (inWater) {
+    const isUnder = player.submerged > 0.35;
+    if (isUnder !== swimUnderWas) {
+      if (!isUnder) {
+        audio.splash(0.5);
+        world.burst('water', player.x, waterY + 0.04, player.z, { n: 8, spread: 0.6 });
+      }
+      swimUnderWas = isUnder;
     }
   }
 
@@ -2696,16 +2782,24 @@ function updatePlayer(dt) {
   }
 
   if (inWater) {
-    // Paddling strokes replace footsteps in the pond.
+    // Wet paddling strokes replace footsteps in the pond.
     if (actualSpeed > 0.45) {
+      swimIdleT = 0;
       swimStrokeT += actualSpeed * dt;
-      if (swimStrokeT >= 1.2) {
+      if (swimStrokeT >= 0.86) {
         swimStrokeT = 0;
-        audio.swim(0.75 + Math.min(0.55, actualSpeed / 5));
-        world.burst('water', player.x, 0.15, player.z, { n: 5, spread: 0.55 });
+        const muffle = 1 - player.submerged * 0.35;
+        audio.swim((0.86 + Math.min(0.55, actualSpeed / 5)) * muffle);
+        world.burst('water', player.x, waterY + 0.08, player.z, { n: 5, spread: 0.55 });
       }
     } else {
-      swimStrokeT = Math.min(swimStrokeT, 0.8);
+      swimStrokeT = Math.min(swimStrokeT, 0.55);
+      // Gentle treading-water slosh while floating still.
+      swimIdleT += dt;
+      if (swimIdleT > 2.4) {
+        swimIdleT = 0;
+        audio.swim(0.55, true);
+      }
     }
     stepDist = 0;
   } else {
@@ -2730,6 +2824,19 @@ function updatePlayer(dt) {
   playerModel.root.rotation.y = player.heading;
   const runRatio = inWater ? 0 : clamp((actualSpeed - 4.0) / 2.5, 0, 1);
   animatePlayer(dt, performance.now() / 1000, runRatio);
+}
+
+// Green pond-water tint that rises while paddling and deepens underwater.
+function updateWaterOverlay(dt) {
+  if (!elPondTint) return;
+  const swimming = mode === 'playing' && player.swimming && !world.inside;
+  const sub = swimming ? player.submerged : 0;
+  const target = swimming ? 0.34 + sub * 0.66 : 0;
+  underwaterAlpha = dt > 0 ? damp(underwaterAlpha, target, 6, dt) : target;
+  if (underwaterAlpha < 0.004) underwaterAlpha = 0;
+  elPondTint.style.opacity = underwaterAlpha.toFixed(3);
+  elPondTint.style.setProperty('--submerge', sub.toFixed(3));
+  elPondTint.classList.toggle('under', swimming && sub > 0.2);
 }
 
 function updateLantern(dt, time) {
@@ -2790,9 +2897,14 @@ function startGame() {
   }
   world.resolve(player, 0.42);
   player.vx = 0; player.vz = 0; player.speed = 0; player.faceTimer = 0;
-  player.y = world.heightAt(player.x, player.z);
-  player.swimming = !state.inside && world.pondInfo(player.x, player.z).inWater;
+  clearSwimState();
+  const startPond = state.inside ? null : world.pondInfo(player.x, player.z);
+  player.swimming = !!startPond && startPond.inWater;
+  player.floatY = world.waterY - 0.93;
+  player.y = player.swimming && startPond.depth > 0.85 ? player.floatY : world.heightAt(player.x, player.z);
   player.sink = 0; swimWasIn = player.swimming; swimStrokeT = 0;
+  underwaterAlpha = 0;
+  if (elPondTint) elPondTint.style.opacity = '0';
   cam.yaw = state.inside ? I.entry.yaw : 0;
   player.heading = cam.yaw + Math.PI;
   cam.pitch = viewMode === 'body' ? 0.06 : 0.32;
@@ -2832,13 +2944,15 @@ function goTitle() {
   saveNow();
   cancelSceneTransition();
   mode = 'title';
-  player.swimming = false; player.sink = 0; swimWasIn = false; swimStrokeT = 0;
+  player.swimming = false; player.sink = 0; swimWasIn = false; swimStrokeT = 0; clearSwimState();
   // The title backdrop always shows the farm meadow, even when the save
   // resumes inside Rosewood Cottage.
   world.setInterior(false);
   world.setRadio(state.radio !== false);
   elHud.classList.add('hidden');
   elTitle.classList.remove('hidden');
+  underwaterAlpha = 0;
+  if (elPondTint) { elPondTint.style.opacity = '0'; elPondTint.classList.remove('under'); }
   clearFocusUI();
   setWorldLabel(null);
   refreshViewVisibility();
@@ -3021,7 +3135,7 @@ window.addEventListener('blur', () => {
 // ------------------------------------------------------------
 const gpPrev = {};
 function pollGamepad() {
-  gamepad.x = 0; gamepad.y = 0; gamepad.run = false;
+  gamepad.x = 0; gamepad.y = 0; gamepad.run = false; gamepad.dive = false;
   const pads = navigator.getGamepads ? navigator.getGamepads() : null;
   let gp = null;
   if (pads) for (let i = 0; i < pads.length; i++) { if (pads[i] && pads[i].connected) { gp = pads[i]; break; } }
@@ -3081,6 +3195,7 @@ function pollGamepad() {
   gamepad.x = dz(x);
   gamepad.y = dz(y);
   gamepad.run = down(7) || down(6) || down(10) || down(11);
+  gamepad.dive = down(1) || down(2) || down(5);
 }
 
 // ------------------------------------------------------------
@@ -3161,6 +3276,16 @@ if (elInvGrid) elInvGrid.addEventListener('click', (e) => {
   }
   const label = slot.kind === 'fish' ? slot.name : slot.name;
   toast(`${label} × ${n}`, { sub: slot.tip() + (n > 0 ? '' : ' · nothing in your satchel yet.'), icon: slot.icon, tone: n > 0 ? 'gold' : '' });
+});
+elActionBtn.addEventListener('pointerdown', (e) => {
+  if (mode === 'playing' && player.swimming && !world.inside) {
+    diveTouch = true;
+    try { elActionBtn.setPointerCapture(e.pointerId); } catch (err) { /* ignore */ }
+    e.preventDefault();
+  }
+});
+['pointerup', 'pointercancel', 'pointerleave', 'lostpointercapture'].forEach((ev) => {
+  elActionBtn.addEventListener(ev, () => { diveTouch = false; });
 });
 elActionBtn.addEventListener('click', () => doAction());
 elBtnSound.addEventListener('click', () => {
@@ -3273,6 +3398,7 @@ function frame(now) {
   }
 
   updateGameCamera(dt);
+  updateWaterOverlay(paused || sleeping ? 0 : dt);
   world.updateDoor(dt);
   if (!paused && !sleeping) updateFishing(dt, visualTime);
   fishingRig.update(simDt, visualTime, camera, fishingRodKick);

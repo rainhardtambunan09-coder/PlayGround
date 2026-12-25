@@ -37,7 +37,30 @@ function rng(seed) {
 // ------------------------------------------------------------
 // Terrain
 // ------------------------------------------------------------
+const POND_WATER_Y = 0.075;
+
+function pondRadiusAt(theta) {
+  return LAYOUT.POND.r * blobR(theta);
+}
+
+// Depth of the pond floor below the surrounding meadow (positive = down).
+function pondBasinDepth(x, z) {
+  const P = LAYOUT.POND;
+  const dx = x - P.x, dz = z - P.z;
+  const limit = P.r * 1.35;
+  if (Math.abs(dx) > limit || Math.abs(dz) > limit) return 0;
+  const dist = Math.hypot(dx, dz);
+  const radius = pondRadiusAt(Math.atan2(dz, dx));
+  const ratio = radius > 0 ? dist / radius : 99;
+  if (ratio >= 1) return 0;
+  const t = 1 - ratio;
+  const bowl = t * t * (3 - 2 * t);
+  return (P.depth || 2.65) * bowl;
+}
+
 export function heightAt(x, z) {
+  const basin = pondBasinDepth(x, z);
+  if (basin > 0) return -basin;
   const r = Math.hypot(x, z);
   if (r <= 25) return 0;
   const t = r - 25;
@@ -570,13 +593,16 @@ export function createWorld(scene, renderer, quality) {
   const waterSky = new THREE.Color();
 
   // --- Ground ---
+  // Denser mesh than the distant fields so the pond basin reads as a smooth
+  // bowl when you dive beneath the surface.
   {
-    const size = 240, seg = 104;
+    const size = 240, seg = 208;
     const g = new THREE.PlaneGeometry(size, size, seg, seg);
     g.rotateX(-Math.PI / 2);
     const pos = g.attributes.position;
     const colors = new Float32Array(pos.count * 3);
     const cA = new THREE.Color('#ffffff'), cB = new THREE.Color('#e3edcc'), cC = new THREE.Color('#f1e7c9'), cD = new THREE.Color('#d6e3b8');
+    const cSand = new THREE.Color('#c9ad74'), cMud = new THREE.Color('#63705a');
     const tmp = new THREE.Color();
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i);
@@ -587,6 +613,11 @@ export function createWorld(scene, renderer, quality) {
       tmp.copy(cA).lerp(cB, clamp(n1 * 0.7, 0, 1));
       tmp.lerp(cC, clamp(n3 * 0.3, 0, 0.35));
       tmp.lerp(cD, clamp((n2 - 0.45) * 0.6, 0, 0.35));
+      const basin = pondBasinDepth(x, z);
+      if (basin > 0.01) {
+        tmp.lerp(cSand, clamp(basin / 0.85, 0, 1) * 0.82);
+        tmp.lerp(cMud, clamp((basin - 1.25) / 1.25, 0, 1) * 0.5);
+      }
       colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
     }
     g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -783,9 +814,20 @@ export function createWorld(scene, renderer, quality) {
     });
     water = new THREE.Mesh(wGeo, waterMat);
     water.rotation.x = -Math.PI / 2;
-    water.position.set(P.x, 0.075, P.z);
+    water.position.set(P.x, POND_WATER_Y, P.z);
     water.renderOrder = 2;
     scene.add(water);
+
+    // Smooth stones scattered over the deeper part of the pond floor.
+    const floorRng = rng(7373);
+    for (let i = 0; i < 16; i++) {
+      const a = floorRng() * TAU;
+      const rr = P.r * (0.1 + floorRng() * 0.46);
+      const sx = P.x + Math.cos(a) * rr, sz = P.z + Math.sin(a) * rr;
+      const floor = heightAt(sx, sz);
+      const rad = 0.15 + floorRng() * 0.27;
+      addIco(pondDecorGroup, [mats.rockDark, mats.rock, mats.rockLight][Math.floor(floorRng() * 3)], rad, sx, floor + rad * 0.32, sz, { detail: 0, sy: 0.5, sx: 1.1 + floorRng() * 0.3, sz: 0.95, ry: floorRng() * 6 });
+    }
 
     // rocks around shore
     const r = rng(60606);
@@ -867,7 +909,7 @@ export function createWorld(scene, renderer, quality) {
         side: THREE.DoubleSide, fog: false,
       });
       const ring = new THREE.Mesh(ringGeo, mat);
-      ring.position.set(pond.x, 0.1, pond.z);
+      ring.position.set(pond.x, POND_WATER_Y + 0.02, pond.z);
       ring.renderOrder = 3;
       ring.visible = false;
       scene.add(ring);
@@ -879,10 +921,12 @@ export function createWorld(scene, renderer, quality) {
     const dx = x - pond.x, dz = z - pond.z;
     const dist = Math.hypot(dx, dz);
     const ang = Math.atan2(dz, dx);
-    const radius = pond.r * blobR(ang);
+    const radius = pondRadiusAt(ang);
     const ratio = radius > 0 ? dist / radius : 99;
-    const depth = smoothstep(1.0, 0.7, ratio);
-    return { dist, radius, ratio, depth, inWater: ratio < 0.985 };
+    const inWater = ratio < 0.985;
+    const floorY = inWater ? heightAt(x, z) : 0;
+    const depth = inWater ? Math.max(0, POND_WATER_Y - floorY) : 0;
+    return { dist, radius, ratio, depth, floorY, waterY: POND_WATER_Y, inWater };
   }
 
   // --- Windmill rotor (dynamic) ---
@@ -1848,7 +1892,7 @@ export function createWorld(scene, renderer, quality) {
         ring.visible = true;
         const phase = (time * (0.5 + drive * 0.55) + i / swimRipples.length) % 1;
         const rad = 0.38 + phase * (1.75 + drive * 0.85);
-        ring.position.set(playerPos.x, 0.098 + i * 0.004, playerPos.z);
+        ring.position.set(playerPos.x, POND_WATER_Y + 0.022 + i * 0.004, playerPos.z);
         ring.scale.set(rad, 1, rad);
         ring.material.opacity = Math.pow(1 - phase, 1.6) * (0.34 + drive * 0.4);
       }
@@ -2018,6 +2062,7 @@ export function createWorld(scene, renderer, quality) {
 
   return {
     tex, mats, paths, plots, colliders, stations: LAYOUT.STATIONS, pond, pondInfo,
+    waterY: POND_WATER_Y, pondDepthAt: pondBasinDepth,
     sun, hemi, sky, water, pitcher: null,
     heightAt: groundHeight, nearestPath, surfaceAt, resolve: resolveCircle, isFreeScatter,
     applyTime, update, refreshPlot, findFocus, setHoveredPlot, burst, selector,

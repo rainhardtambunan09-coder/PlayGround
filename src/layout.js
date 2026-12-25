@@ -9,7 +9,7 @@ export const LAYOUT = {
     bedSize: 2.3,
     frameSize: 2.62,
   },
-  POND: { x: 13.5, z: -1.2, r: 4.35 },
+  POND: { x: 13.5, z: -1.2, r: 4.35, depth: 2.65 },
   HOUSE: { x: 5.5, z: -9.3, frontZ: -7.2 },
   // The cottage interior is a separate, fully built room far from the farm
   // set. Entering fades through the blue door and moves the player here.

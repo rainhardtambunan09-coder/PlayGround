@@ -325,15 +325,44 @@ export class AudioEngine {
     }
   }
 
-  // Soft paddling stroke while swimming in Willow Pond.
-  swim(strength = 1) {
+  // Soft wet paddling sounds while swimming in Willow Pond: a scooping slosh,
+  // a paddle-catch slap, fizzy spray and little droplets/plips.
+  swim(strength = 1, idle = false) {
     if (!this.started || !this.enabled) return;
-    const s = clamp(strength, 0.4, 1.5);
-    this.noise({ dur: 0.42 * s, gain: 0.052 * s, attack: 0.06, type: 'bandpass', freq: rand(480, 760), freqEnd: rand(240, 360), q: 1.05, pan: rand(-0.2, 0.2) });
-    this.noise({ dur: 0.16 * s, gain: 0.022 * s, attack: 0.02, type: 'highpass', freq: rand(2100, 3000), q: 0.6, when: 0.07 });
-    for (let i = 0; i < 2; i++) {
-      this.tone({ type: 'sine', f0: rand(420, 560), f1: rand(700, 980), dur: rand(0.04, 0.075), gain: rand(0.02, 0.038), attack: 0.004, when: rand(0.03, 0.22), pan: rand(-0.25, 0.25) });
+    const s = clamp(strength, 0.35, 1.6);
+    const quiet = idle ? 0.55 : 1;
+    this.noise({ dur: 0.54 * s, gain: 0.105 * s * quiet, attack: 0.045, type: 'bandpass', freq: rand(440, 640), freqEnd: rand(180, 280), q: 0.85, pan: rand(-0.22, 0.22) });
+    this.noise({ dur: 0.26 * s, gain: 0.085 * s * quiet, attack: 0.012, type: 'bandpass', freq: rand(1000, 1500), freqEnd: rand(420, 620), q: 0.7, when: 0.025, pan: rand(-0.28, 0.28) });
+    this.noise({ dur: 0.19 * s, gain: 0.04 * s * quiet, attack: 0.02, type: 'highpass', freq: rand(2400, 3400), q: 0.55, when: 0.055, pan: rand(-0.2, 0.2) });
+    const drops = idle ? 2 : 5;
+    for (let i = 0; i < drops; i++) {
+      this.tone({ type: 'sine', f0: rand(420, 760), f1: rand(860, 1500), dur: rand(0.035, 0.07), gain: rand(0.028, 0.05) * s * quiet, attack: 0.004, when: rand(0.04, 0.43), pan: rand(-0.45, 0.45) });
     }
+    for (let i = 0; i < (idle ? 1 : 3); i++) {
+      this.tone({ type: 'sine', f0: rand(190, 300), f1: rand(380, 620), dur: rand(0.07, 0.11), gain: rand(0.022, 0.038) * s * quiet, attack: 0.01, when: rand(0.07, 0.34), pan: rand(-0.3, 0.3) });
+    }
+  }
+
+  // Plunging under the surface — a muffled rush followed by rising bubbles.
+  dive(strength = 1) {
+    if (!this.started || !this.enabled) return;
+    const s = clamp(strength, 0.5, 1.5);
+    this.noise({ dur: 0.55 * s, gain: 0.13 * s, attack: 0.03, type: 'lowpass', freq: rand(900, 1200), freqEnd: 160, q: 0.8 });
+    this.noise({ dur: 0.34 * s, gain: 0.075 * s, attack: 0.012, type: 'bandpass', freq: rand(1500, 2100), freqEnd: 500, q: 0.75 });
+    for (let i = 0; i < 7; i++) {
+      this.tone({ type: 'sine', f0: rand(160, 280), f1: rand(420, 720), dur: rand(0.07, 0.13), gain: rand(0.03, 0.055) * s, attack: 0.01, when: rand(0.08, 0.52), pan: rand(-0.35, 0.35) });
+    }
+  }
+
+  // Soft underwater bubble chatter while holding your breath below the pond.
+  bubbles(level = 0.7) {
+    if (!this.started || !this.enabled) return;
+    const l = clamp(level, 0.2, 1.2);
+    const n = 2 + Math.floor(Math.random() * 3);
+    for (let i = 0; i < n; i++) {
+      this.tone({ type: 'sine', f0: rand(180, 340), f1: rand(460, 860), dur: rand(0.06, 0.12), gain: rand(0.022, 0.042) * l, attack: 0.008, when: rand(0, 0.3), pan: rand(-0.4, 0.4) });
+    }
+    this.noise({ dur: 0.45, gain: 0.028 * l, attack: 0.08, type: 'lowpass', freq: rand(360, 520), freqEnd: 220, q: 0.8 });
   }
 
   fishBite() {
