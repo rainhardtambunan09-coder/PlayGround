@@ -67,6 +67,21 @@ svg { display: block; }
     linear-gradient(to bottom, rgba(18, 33, 23, 0.12) 0%, transparent 16%, transparent 80%, rgba(18, 33, 23, 0.2) 100%);
   mix-blend-mode: multiply;
 }
+/* Willow Pond water tint — rises as you wade in and closes in underwater. */
+#pond-tint {
+  position: absolute; inset: 0; z-index: 3; pointer-events: none; opacity: 0;
+  background:
+    radial-gradient(100% 88% at 50% 38%, rgba(92, 158, 96, 0.18) 0%, rgba(44, 118, 74, 0.42) 52%, rgba(16, 74, 48, 0.7) 100%),
+    linear-gradient(to bottom, rgba(58, 137, 92, 0.16) 0%, rgba(16, 72, 42, 0.28) 100%);
+  box-shadow: inset 0 0 140px rgba(8, 52, 34, 0.45);
+  will-change: opacity;
+}
+#pond-tint.under {
+  background:
+    radial-gradient(96% 82% at 50% 34%, rgba(86, 160, 104, 0.22) 0%, rgba(30, 104, 66, 0.58) 48%, rgba(7, 48, 33, 0.9) 100%),
+    linear-gradient(to bottom, rgba(44, 128, 86, 0.25) 0%, rgba(6, 42, 29, 0.55) 100%);
+  box-shadow: inset 0 0 170px rgba(3, 34, 22, 0.72), inset 0 0 60px rgba(90, 170, 120, 0.12);
+}
 
 /* ============================================================
    Loading screen
@@ -214,6 +229,15 @@ kbd {
 .weather-icon svg { width: 21px; height: 21px; }
 .weather-icon.night { background: linear-gradient(145deg, #3f5370, #2a3a54); color: #f3dfa8; }
 .weather-icon.dusk { background: linear-gradient(145deg, #f6c493, #e48e66); color: #8e4225; }
+.weather-icon.w-partly { background: linear-gradient(145deg, #e8efe0, #b8d4e4); color: #6f7f3f; }
+.weather-icon.w-cloudy { background: linear-gradient(145deg, #e4e9ec, #bcc8cf); color: #566b77; }
+.weather-icon.w-mist { background: linear-gradient(145deg, #e9f0ec, #c0d2cd); color: #4d6c67; }
+.weather-icon.w-rain { background: linear-gradient(145deg, #d6e6f2, #9cbdd8); color: #2c5778; }
+.weather-icon.w-storm { background: linear-gradient(145deg, #7d8ba6, #465779); color: #f7f3db; }
+.weather-icon.night.w-partly, .weather-icon.night.w-cloudy, .weather-icon.night.w-mist { background: linear-gradient(145deg, #3d4d67, #26334a); color: #dbe5ec; }
+.weather-icon.night.w-rain { background: linear-gradient(145deg, #2f4660, #1b2c42); color: #bcd9ee; }
+.weather-icon.night.w-storm { background: linear-gradient(145deg, #303b58, #1a2238); color: #fff2c2; }
+.weather-label { font-size: 10px !important; font-weight: 800 !important; color: var(--forest) !important; letter-spacing: 0.02em; margin-top: 2px !important; }
 .day-text { display: flex; flex-direction: column; line-height: 1.2; }
 .day-text strong { font-size: 12.5px; font-weight: 800; color: var(--ink); letter-spacing: 0.01em; }
 .day-text span { font-size: 11px; font-weight: 700; color: var(--ink-soft); margin-top: 1px; }

@@ -9,7 +9,7 @@ import {
   buildCottage, buildBarn, buildWindmillTower, buildFarmStand, buildWell,
   buildGarden, buildFieldBorder, buildTrees, buildBushesAndRocks, buildMountains, buildYardExtras,
 } from './structures.js';
-import { LAYOUT, ANIMALS } from './layout.js';
+import { LAYOUT, ANIMALS, WEATHERS } from './layout.js';
 import { buildCropGeometries, buildWildGeometry, RIPE_HEIGHT } from './crops.js';
 import { buildCottageInterior } from './interior.js';
 
@@ -394,9 +394,178 @@ function createClouds(scene) {
     mesh.rotation.y = i * 0.7;
     mesh.renderOrder = -50;
     scene.add(mesh);
-    return { mesh, speed };
+    return { mesh, speed, base: s };
   });
   return { clouds, mat };
+}
+
+// ------------------------------------------------------------
+// Weather effects: rain streaks, ground splashes, lightning bolt
+// ------------------------------------------------------------
+function createWeatherFx(scene, quality, surfaceY) {
+  const lite = quality && /lite/i.test(quality.label || '');
+  const rnd = rng(5151);
+
+  // Rain streaks — one dynamic line strip around the player.
+  const MAX_DROPS = lite ? 520 : 900;
+  // Two slightly offset strokes per drop give the rain a readable weight on
+  // high-DPI screens where WebGL lines stay one pixel wide.
+  const dropPos = new Float32Array(MAX_DROPS * 12);
+  const dropGeo = new THREE.BufferGeometry();
+  dropGeo.setAttribute('position', new THREE.BufferAttribute(dropPos, 3));
+  const dropMat = new THREE.LineBasicMaterial({ color: 0xeaf4ff, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false });
+  const streaks = new THREE.LineSegments(dropGeo, dropMat);
+  streaks.frustumCulled = false;
+  streaks.visible = false;
+  streaks.renderOrder = 14;
+  scene.add(streaks);
+  const drops = [];
+  for (let i = 0; i < MAX_DROPS; i++) {
+    drops.push({
+      x: (rnd() * 2 - 1) * 15, y: rnd() * 15, z: (rnd() * 2 - 1) * 15,
+      speed: 15 + rnd() * 9, len: 0.45 + rnd() * 0.55, drift: rnd() - 0.5,
+    });
+  }
+
+  // Little expanding splash rings on the ground and pond surface.
+  const SPLASH_MAX = lite ? 26 : 44;
+  const splashGeo = new THREE.RingGeometry(0.62, 0.86, 12);
+  splashGeo.rotateX(-Math.PI / 2);
+  const splashMat = new THREE.MeshBasicMaterial({ color: 0xdcf0f6, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false });
+  const splashes = new THREE.InstancedMesh(splashGeo, splashMat, SPLASH_MAX);
+  splashes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  splashes.frustumCulled = false;
+  splashes.visible = false;
+  splashes.renderOrder = 4;
+  scene.add(splashes);
+  const splashPool = Array.from({ length: SPLASH_MAX }, () => ({ active: false, x: 0, y: 0, z: 0, age: 0, life: 0.34, size: 1 }));
+  let splashCursor = 0;
+  let splashAcc = 0;
+  const zeroM = new THREE.Matrix4().makeScale(0, 0, 0);
+  const mm = new THREE.Matrix4(), qq = new THREE.Quaternion(), vv = new THREE.Vector3(), ss = new THREE.Vector3();
+  for (let i = 0; i < SPLASH_MAX; i++) splashes.setMatrixAt(i, zeroM);
+  splashes.instanceMatrix.needsUpdate = true;
+
+  // Jagged lightning bolt, placed ahead of the viewer when a strike fires.
+  const boltCount = 10;
+  const boltPts = new Float32Array(boltCount * 3);
+  const boltGeo = new THREE.BufferGeometry();
+  boltGeo.setAttribute('position', new THREE.BufferAttribute(boltPts, 3));
+  const boltMat = new THREE.LineBasicMaterial({ color: 0xf4f8ff, transparent: true, opacity: 0, depthWrite: false, fog: false, toneMapped: false });
+  const bolt = new THREE.Line(boltGeo, boltMat);
+  bolt.frustumCulled = false;
+  bolt.visible = false;
+  bolt.renderOrder = -40;
+  scene.add(bolt);
+  bolt.userData = { life: 0 };
+
+  function update(dt, time, cur, playerPos, inside, flash) {
+    const rain = clamp(cur.rain, 0, 1);
+    const active = rain > 0.015 && !inside;
+    streaks.visible = active;
+    splashes.visible = active;
+    if (!active) {
+      dropMat.opacity = 0;
+      splashMat.opacity = 0;
+      boltMat.opacity = clamp(flash * 1.15, 0, 1);
+      bolt.visible = false;
+      return;
+    }
+
+    const wind = 0.55 + cur.wind;
+    const windX = (1.1 + Math.sin(time * 0.23) * 0.55) * wind;
+    const windZ = (-0.35 + Math.cos(time * 0.19) * 0.3) * wind;
+    const slantX = windX * 0.052;
+    const slantZ = windZ * 0.052;
+    dropMat.opacity = clamp(0.16 + rain * 0.62, 0, 0.78);
+    const activeCount = Math.ceil(MAX_DROPS * clamp(0.18 + rain * 0.92, 0, 1));
+    const cx = playerPos ? playerPos.x : 0;
+    const cz = playerPos ? playerPos.z : 0;
+    for (let i = 0; i < MAX_DROPS; i++) {
+      const d = drops[i];
+      const o = i * 12;
+      if (i >= activeCount) {
+        for (let k = 0; k < 12; k += 3) { dropPos[o + k] = 0; dropPos[o + k + 1] = -60; dropPos[o + k + 2] = 0; }
+        continue;
+      }
+      d.y -= d.speed * dt;
+      d.x += windX * dt * 1.4 + d.drift * dt * 0.55;
+      d.z += windZ * dt * 1.05;
+      if (d.y < -0.6) {
+        d.y = 12 + rnd() * 4;
+        d.x = (rnd() * 2 - 1) * 15;
+        d.z = (rnd() * 2 - 1) * 15;
+        d.speed = 15 + rnd() * 9;
+        d.len = 0.45 + rnd() * 0.55;
+        d.drift = rnd() - 0.5;
+      }
+      if (d.x > 15) d.x -= 30; else if (d.x < -15) d.x += 30;
+      if (d.z > 15) d.z -= 30; else if (d.z < -15) d.z += 30;
+      const wx = cx + d.x, wz = cz + d.z;
+      const len = d.len * (0.9 + rain * 0.85);
+      dropPos[o] = wx; dropPos[o + 1] = d.y; dropPos[o + 2] = wz;
+      dropPos[o + 3] = wx + slantX * len; dropPos[o + 4] = d.y + len; dropPos[o + 5] = wz + slantZ * len;
+      dropPos[o + 6] = wx + 0.045; dropPos[o + 7] = d.y - 0.08; dropPos[o + 8] = wz + 0.02;
+      dropPos[o + 9] = wx + slantX * len + 0.045; dropPos[o + 10] = d.y + len * 0.94; dropPos[o + 11] = wz + slantZ * len + 0.02;
+    }
+    dropGeo.attributes.position.needsUpdate = true;
+
+    splashMat.opacity = clamp(0.16 + rain * 0.26, 0, 0.42);
+    splashAcc += dt * rain * (lite ? 26 : 40);
+    let spawn = Math.floor(splashAcc);
+    splashAcc -= spawn;
+    spawn = Math.min(spawn, 5);
+    for (let k = 0; k < spawn; k++) {
+      const s = splashPool[splashCursor];
+      splashCursor = (splashCursor + 1) % SPLASH_MAX;
+      const a = rnd() * TAU, rad = Math.sqrt(rnd()) * 12.5;
+      s.x = cx + Math.cos(a) * rad;
+      s.z = cz + Math.sin(a) * rad;
+      s.y = surfaceY(s.x, s.z) + 0.035;
+      s.age = 0; s.life = 0.28 + rnd() * 0.2; s.size = 0.26 + rnd() * 0.22; s.active = true;
+    }
+    for (let i = 0; i < SPLASH_MAX; i++) {
+      const s = splashPool[i];
+      if (s.active) {
+        s.age += dt;
+        if (s.age >= s.life) s.active = false;
+      }
+      if (!s.active) { splashes.setMatrixAt(i, zeroM); continue; }
+      const k = s.age / s.life;
+      const grow = (0.18 + k * 0.95) * s.size;
+      const fade = (1 - k) * (1 - k);
+      vv.set(s.x, s.y, s.z);
+      ss.set(grow * (0.55 + fade * 0.45), 1, grow * (0.55 + fade * 0.45));
+      mm.compose(vv, qq, ss);
+      splashes.setMatrixAt(i, mm);
+    }
+    splashes.instanceMatrix.needsUpdate = true;
+
+    boltMat.opacity = clamp(flash * 1.15, 0, 1);
+    if (bolt.userData.life > 0) bolt.userData.life = Math.max(0, bolt.userData.life - dt);
+    bolt.visible = bolt.userData.life > 0 && flash > 0.01;
+  }
+
+  function strike(playerPos, heading) {
+    const fx = -Math.sin(heading || 0), fz = -Math.cos(heading || 0);
+    const px = playerPos ? playerPos.x : 0, pz = playerPos ? playerPos.z : 0;
+    const dist = 48 + Math.random() * 20;
+    const side = (Math.random() * 2 - 1) * 17;
+    const bx = px + fx * dist + (-fz) * side;
+    const bz = pz + fz * dist + fx * side;
+    const topY = 46 + Math.random() * 7;
+    for (let i = 0; i < boltCount; i++) {
+      const k = i / (boltCount - 1);
+      const end = i === 0 || i === boltCount - 1;
+      boltPts[i * 3] = bx + (end ? 0 : (Math.random() * 2 - 1) * 3.8);
+      boltPts[i * 3 + 1] = topY - k * (topY - 15);
+      boltPts[i * 3 + 2] = bz + (end ? 0 : (Math.random() * 2 - 1) * 2.6);
+    }
+    boltGeo.attributes.position.needsUpdate = true;
+    bolt.userData.life = 0.24;
+  }
+
+  return { update, strike };
 }
 
 // ------------------------------------------------------------
@@ -592,6 +761,27 @@ export function createWorld(scene, renderer, quality) {
   for (const k of ['top', 'horizon', 'bottom', 'sun', 'hemiSky', 'hemiGround', 'amb', 'fog']) cur[k] = new THREE.Color();
   const waterSky = new THREE.Color();
 
+  // --- Weather state (smoothly blended between presets) ---
+  const weatherState = {
+    id: 'sunny',
+    cur: { rain: 0, wind: 0.8, cloud: 0.34, cover: 0, mist: 0, storm: 0 },
+    target: { rain: 0, wind: 0.8, cloud: 0.34, cover: 0, mist: 0, storm: 0 },
+    wet: 0, flash: 0, flashTimer: 3.2, dirty: true, onThunder: null,
+  };
+  for (const k of ['rain', 'wind', 'cloud', 'cover', 'mist', 'storm']) {
+    weatherState.cur[k] = WEATHERS.sunny[k];
+    weatherState.target[k] = WEATHERS.sunny[k];
+  }
+  const weatherFx = createWeatherFx(scene, quality, (x, z) => {
+    const info = pondInfo(x, z);
+    return info.inWater ? POND_WATER_Y : heightAt(x, z);
+  });
+  const _wc1 = new THREE.Color(), _wc2 = new THREE.Color();
+  const WATER_DEEP_DAY = new THREE.Color('#2c5f4e');
+  const WATER_DEEP_NIGHT = new THREE.Color('#0f2427');
+  const WATER_SHALLOW_DAY = new THREE.Color('#79a985');
+  const WATER_SHALLOW_NIGHT = new THREE.Color('#294848');
+
   // --- Ground ---
   // Denser mesh than the distant fields so the pond basin reads as a smooth
   // bowl when you dive beneath the surface.
@@ -753,8 +943,9 @@ export function createWorld(scene, renderer, quality) {
     wGeo.computeVertexNormals();
     waterUniforms = {
       uTime: { value: 0 },
-      uDeep: { value: new THREE.Color('#2f6b7a') },
-      uShallow: { value: new THREE.Color('#74aaa4') },
+      uRain: { value: 0 },
+      uDeep: { value: new THREE.Color('#2c5f4e') },
+      uShallow: { value: new THREE.Color('#79a985') },
       uSkyColor: { value: new THREE.Color('#4a8fdf').lerp(new THREE.Color('#c8e4fa'), 0.55) },
       uHorizon: { value: new THREE.Color('#c8e4fa') },
       uSunColor: { value: new THREE.Color('#fff6e4') },
@@ -767,11 +958,13 @@ export function createWorld(scene, renderer, quality) {
       depthWrite: false,
       vertexShader: /* glsl */`
         uniform float uTime;
+        uniform float uRain;
         varying vec3 vWorld;
         varying vec2 vUv;
         void main() {
           vec3 p = position;
           float w = sin(p.x * 1.7 + uTime * 1.15) * 0.032 + sin(p.y * 2.3 - uTime * 0.85) * 0.026 + sin((p.x + p.y) * 3.4 + uTime * 1.8) * 0.011;
+          w += (sin(p.x * 4.2 + uTime * 3.1) * 0.013 + sin(p.y * 5.1 - uTime * 2.7) * 0.011) * uRain;
           p.z += w;
           vec4 wp = modelMatrix * vec4(p, 1.0);
           vWorld = wp.xyz;
@@ -781,6 +974,7 @@ export function createWorld(scene, renderer, quality) {
       `,
       fragmentShader: /* glsl */`
         uniform float uTime;
+        uniform float uRain;
         uniform vec3 uDeep;
         uniform vec3 uShallow;
         uniform vec3 uSkyColor;
@@ -805,6 +999,23 @@ export function createWorld(scene, renderer, quality) {
           col += uSunColor * spec * (1.0 - uNight * 0.65);
           float edge = smoothstep(0.36, 0.51, length(vUv - 0.5));
           col = mix(col, uShallow + vec3(0.06), edge * 0.28 + 0.04 * sin(p.x * 5.0 + p.y * 4.0 + uTime * 2.2));
+          // Rain dimples: two overlapping layers of expanding rings on the surface.
+          if (uRain > 0.01) {
+            vec2 gp = p * 0.92;
+            vec2 id = floor(gp);
+            vec2 f = fract(gp) - 0.5;
+            float h = fract(sin(dot(id, vec2(127.1, 311.7))) * 43758.5453);
+            float ph = fract(uTime * (0.85 + h * 0.7) + h * 9.0);
+            vec2 off = (vec2(fract(h * 13.7), fract(h * 7.9)) - 0.5) * 0.55;
+            float ring = smoothstep(0.045, 0.0, abs(length(f - off) - ph * 0.34)) * smoothstep(0.0, 0.12, ph) * (1.0 - ph);
+            vec2 gp2 = p * 1.73 + 2.4;
+            vec2 id2 = floor(gp2);
+            float h2 = fract(sin(dot(id2, vec2(269.5, 183.3))) * 43758.5453);
+            float ph2 = fract(uTime * (1.05 + h2 * 0.6) + h2 * 6.0);
+            ring += smoothstep(0.035, 0.0, abs(length(fract(gp2) - 0.5) - ph2 * 0.3)) * (1.0 - ph2) * 0.7;
+            col = mix(col, col * vec3(0.84, 0.9, 0.88), uRain * 0.35);
+            col += vec3(0.62, 0.78, 0.72) * ring * uRain * 0.42;
+          }
           float alpha = mix(0.9, 0.96, edge);
           gl_FragColor = vec4(col, alpha);
           #include <tonemapping_fragment>
@@ -1774,6 +1985,60 @@ export function createWorld(scene, renderer, quality) {
     const nums = {};
     for (const key of ['sunI', 'hemiI', 'ambI', 'exposure', 'night', 'glow']) nums[key] = lerp(a[key], b[key], t);
     const sunDir = sunDirectionFor(h);
+    const night = nums.night;
+
+    // --- Weather overlay: greys the sky, dims the sun and thickens the air ---
+    const wc = weatherState.cur;
+    const cover = clamp(wc.cover, 0, 1);
+    const mist = clamp(wc.mist, 0, 1);
+    const rain = clamp(wc.rain, 0, 1);
+    const flash = clamp(weatherState.flash, 0, 1);
+    if (cover > 0.001) {
+      cur.top.lerp(_wc1.set('#6c7f93').lerp(_wc2.set('#141b27'), night * 0.92), cover * 0.92);
+      cur.horizon.lerp(_wc1.set('#b4bfc9').lerp(_wc2.set('#29323f'), night * 0.9), cover * 0.9);
+      cur.bottom.lerp(_wc1.set('#a3aaa6').lerp(_wc2.set('#141a20'), night * 0.9), cover * 0.8);
+      cur.sun.lerp(_wc1.set('#eef2f5').lerp(_wc2.set('#b8c2d2'), night * 0.7), cover * 0.9);
+      cur.hemiSky.lerp(_wc1.set('#c6d2dc').lerp(_wc2.set('#2b3749'), night * 0.9), cover * 0.78);
+      cur.hemiGround.lerp(_wc1.set('#7d857d').lerp(_wc2.set('#1c2420'), night * 0.9), cover * 0.62);
+      cur.amb.lerp(_wc1.set('#d9e1e8').lerp(_wc2.set('#2a3547'), night * 0.9), cover * 0.5);
+      cur.fog.lerp(_wc1.set('#bcc7cf').lerp(_wc2.set('#1f2935'), night * 0.92), cover * 0.86);
+      nums.sunI *= 1 - cover * 0.84;
+      nums.hemiI *= 1 - cover * 0.24;
+      nums.ambI += cover * 0.11;
+      nums.glow *= 1 - cover * 0.9;
+      nums.exposure += cover * 0.035;
+    }
+    if (mist > 0.001) {
+      _wc1.set('#dfe6e6').lerp(_wc2.set('#5c6c7e'), night * 0.9);
+      cur.fog.lerp(_wc1, mist * 0.65);
+      cur.top.lerp(_wc1, mist * 0.18);
+      cur.horizon.lerp(_wc1, mist * 0.44);
+      nums.sunI *= 1 - mist * 0.38;
+      nums.glow *= 1 - mist * 0.55;
+      nums.exposure += mist * 0.025;
+    }
+    if (rain > 0.001) {
+      cur.top.lerp(_wc1.set('#5d6d7d').lerp(_wc2.set('#101823'), night * 0.9), rain * 0.32);
+      cur.horizon.lerp(_wc1.set('#95a4b1').lerp(_wc2.set('#1d2834'), night * 0.9), rain * 0.32);
+      cur.hemiSky.lerp(_wc1.set('#aebbc7').lerp(_wc2.set('#263243'), night * 0.9), rain * 0.28);
+      nums.sunI *= 1 - rain * 0.24;
+      nums.exposure -= rain * 0.055;
+      nums.glow *= 1 - rain * 0.45;
+    }
+    if (flash > 0.001) {
+      const f = flash * flash;
+      cur.top.lerp(_wc1.set('#cfdcee'), f * 0.72);
+      cur.horizon.lerp(_wc1.set('#e9eff8'), f * 0.62);
+      cur.bottom.lerp(_wc1.set('#c1ccd6'), f * 0.45);
+      cur.hemiSky.lerp(_wc1.set('#eef3ff'), f * 0.7);
+      cur.fog.lerp(_wc1.set('#dbe5f2'), f * 0.35);
+      nums.sunI += f * 1.4;
+      nums.hemiI += f * 2.2;
+      nums.ambI += f * 1.0;
+      nums.exposure += f * 0.25;
+      nums.glow += f * 0.6;
+    }
+
     sky.uniforms.topColor.value.copy(cur.top);
     sky.uniforms.horizonColor.value.copy(cur.horizon);
     sky.uniforms.bottomColor.value.copy(cur.bottom);
@@ -1790,38 +2055,72 @@ export function createWorld(scene, renderer, quality) {
     ambient.color.copy(cur.amb);
     ambient.intensity = nums.ambI * (insideInterior ? 0.35 : 1);
     scene.fog.color.copy(cur.fog);
-    scene.fog.density = insideInterior ? 0.001 : 0.0052 + nums.night * 0.0013;
+    scene.fog.density = insideInterior ? 0.001 : 0.0052 + night * 0.0013 + mist * 0.0135 + rain * 0.0036 + cover * 0.0014;
     renderer.toneMappingExposure = nums.exposure + (insideInterior ? 0.08 : 0);
-    mats.glass.emissiveIntensity = nums.night * 1.9;
-    mats.lantern.emissiveIntensity = 0.2 + nums.night * 2.6;
-    porchLight.intensity = nums.night * 24;
-    standLight.intensity = nums.night * 16;
-    scene.environmentIntensity = 0.55 * (1 - nums.night * 0.62) * (insideInterior ? 0.3 : 1);
-    // clouds pick up the hour's light
-    cloudSystem.mat.color.setRGB(1, 1, 1).lerp(new THREE.Color('#5f7097'), nums.night * 0.9);
-    stars.starMat.opacity = smoothstep(0.45, 0.95, nums.night) * 0.95;
-    stars.moonMat.opacity = smoothstep(0.35, 0.85, nums.night);
-    // water
+    // Lamps wake up at dusk or when a heavy storm darkens the afternoon.
+    const lampGlow = Math.max(night, cover * 0.34 + flash * 0.18);
+    mats.glass.emissiveIntensity = lampGlow * 1.9;
+    mats.lantern.emissiveIntensity = 0.2 + lampGlow * 2.6;
+    porchLight.intensity = lampGlow * 24;
+    standLight.intensity = lampGlow * 16;
+    scene.environmentIntensity = 0.55 * (1 - night * 0.62) * (1 - cover * 0.28) * (insideInterior ? 0.3 : 1);
+
+    // Ground darkens and softens as rain and mist dampen it.
+    const wet = clamp(weatherState.wet, 0, 1);
+    mats.grassGround.color.setRGB(1 - wet * 0.13, 1 - wet * 0.11, 1 - wet * 0.1);
+    mats.grassGround.roughness = 1 - wet * 0.2;
+    mats.path.color.setRGB(1 - wet * 0.2, 1 - wet * 0.18, 1 - wet * 0.16);
+
+    // Clouds pick up the hour's light and huddle together under grey skies.
+    cloudSystem.mat.color.setRGB(1, 1, 1).lerp(_wc1.set('#5f7097'), night * 0.9);
+    if (cover > 0.001) {
+      _wc1.set('#6d7a88').lerp(_wc2.set('#252e3d'), night * 0.92);
+      cloudSystem.mat.color.lerp(_wc1, cover * 0.72);
+    }
+    if (flash > 0.001) cloudSystem.mat.color.lerp(_wc1.set('#eaf2ff'), flash * 0.7);
+    cloudSystem.mat.opacity = clamp(0.3 + wc.cloud * 0.66, 0, 0.96);
+    for (const c of cloudSystem.clouds) {
+      const s = 0.72 + cover * 0.4;
+      c.mesh.scale.set(c.base * s, c.base * 0.8 * (0.74 + wc.cloud * 0.36), c.base * s);
+    }
+
+    // Stars and moon only peep through when the cloud cover allows.
+    const clearSky = 1 - clamp(cover * 0.95 + rain * 0.35, 0, 0.97);
+    stars.starMat.opacity = smoothstep(0.45, 0.95, night) * 0.95 * clearSky;
+    stars.moonMat.opacity = smoothstep(0.35, 0.85, night) * (1 - cover * 0.88);
+
+    // Water: pond greens deepen at night, cool under clouds and ripple with rain.
     const waterUniforms = water.material.uniforms;
     waterUniforms.uTime.value = clockTime;
-    waterUniforms.uDeep.value.copy(new THREE.Color('#2f6b7a')).lerp(new THREE.Color('#12283a'), nums.night * 0.85);
-    waterUniforms.uShallow.value.copy(new THREE.Color('#74aaa4')).lerp(new THREE.Color('#27445a'), nums.night * 0.85);
+    waterUniforms.uRain.value = rain;
+    waterUniforms.uDeep.value.copy(WATER_DEEP_DAY).lerp(WATER_DEEP_NIGHT, night * 0.85);
+    waterUniforms.uShallow.value.copy(WATER_SHALLOW_DAY).lerp(WATER_SHALLOW_NIGHT, night * 0.85);
+    if (cover > 0.001) {
+      waterUniforms.uDeep.value.lerp(_wc1.set('#31473f'), cover * 0.34);
+      waterUniforms.uShallow.value.lerp(_wc1.set('#617d72'), cover * 0.3);
+    }
+    if (flash > 0.001) {
+      waterUniforms.uDeep.value.lerp(_wc1.set('#8ea6ad'), flash * 0.35);
+      waterUniforms.uShallow.value.lerp(_wc1.set('#c4d6d8'), flash * 0.35);
+    }
     waterSky.copy(cur.top).lerp(cur.horizon, 0.55);
     waterUniforms.uSkyColor.value.copy(waterSky);
     waterUniforms.uHorizon.value.copy(cur.horizon);
     waterUniforms.uSunColor.value.copy(cur.sun);
     waterUniforms.uSunDir.value.copy(sunDir);
-    waterUniforms.uNight.value = nums.night;
+    waterUniforms.uNight.value = night;
     water.material.needsUpdate = false;
-    const fireflyOp = smoothstep(0.35, 0.95, nums.night);
-    fireflies.mat.opacity = fireflyOp * 0.95;
-    pollen.mat.opacity = 0.55 * (1 - nums.night * 0.75);
-    interior.setAmbient(nums.night);
+
+    const weatherDim = clamp(cover * 0.45 + rain * 0.55 + mist * 0.2, 0, 0.95);
+    const fireflyOp = smoothstep(0.35, 0.95, night);
+    fireflies.mat.opacity = fireflyOp * 0.95 * (1 - weatherDim);
+    pollen.mat.opacity = 0.55 * (1 - night * 0.75) * (1 - clamp(rain + cover * 0.35 + mist * 0.25, 0, 0.85));
+    interior.setAmbient(night);
     interior.setRadio(interiorRadio);
-    smokeNight = nums.night;
-    nightFactor = nums.night;
+    smokeNight = night;
+    nightFactor = night;
     hourState = h;
-    return { night: nums.night, hour: h, sunDir };
+    return { night, hour: h, sunDir };
   }
 
   // ------------------------------------------------------------
@@ -1832,18 +2131,72 @@ export function createWorld(scene, renderer, quality) {
   let hourState = 9;
   let smokeNight = 0;
   let hoveredPlot = -1;
+  let windAngle = 0;
   const _cloudTmp = new THREE.Color();
+
+  function setWeather(id, instant = false) {
+    const def = WEATHERS[id] || WEATHERS.sunny;
+    weatherState.id = WEATHERS[id] ? id : 'sunny';
+    for (const k of ['rain', 'wind', 'cloud', 'cover', 'mist', 'storm']) weatherState.target[k] = def[k];
+    if (instant) {
+      for (const k of ['rain', 'wind', 'cloud', 'cover', 'mist', 'storm']) weatherState.cur[k] = weatherState.target[k];
+      weatherState.wet = clamp(def.rain * 1.05 + def.mist * 0.24 + def.cover * 0.1, 0, 1);
+      weatherState.flash = 0;
+      weatherState.flashTimer = 1.8 + Math.random() * 2.4;
+    }
+    weatherState.dirty = true;
+    applyTime(hourState);
+  }
 
   function update(dt, time, playerPos) {
     clockTime = time;
     if (insideInterior) interior.update(time);
     windUniform.value = time;
-    if (windmill.rotor) windmill.rotor.rotation.z = -time * windmill.speed;
+
+    // --- Weather blending, lightning & rain particles ---
+    const wc = weatherState.cur, wt = weatherState.target;
+    let wChanged = weatherState.dirty;
+    weatherState.dirty = false;
+    for (const k of ['rain', 'wind', 'cloud', 'cover', 'mist', 'storm']) {
+      const lambda = k === 'wind' ? 1.0 : k === 'rain' ? 0.8 : k === 'storm' ? 1.2 : 0.85;
+      const next = dt > 0 ? damp(wc[k], wt[k], lambda, dt) : wc[k];
+      const snapped = Math.abs(next - wt[k]) < 0.0006 ? wt[k] : next;
+      if (Math.abs(snapped - wc[k]) > 1e-5) wChanged = true;
+      wc[k] = snapped;
+    }
+    if (dt > 0) {
+      const wetTarget = clamp(wc.rain * 1.05 + wc.mist * 0.24 + wc.cover * 0.1, 0, 1);
+      const wetNext = damp(weatherState.wet, wetTarget, wc.rain > 0.02 ? 0.55 : 0.16, dt);
+      if (Math.abs(wetNext - weatherState.wet) > 1e-5) { weatherState.wet = wetNext; wChanged = true; }
+      if (wc.storm > 0.3 && !insideInterior) {
+        weatherState.flashTimer -= dt * (0.45 + wc.storm * 0.75);
+        if (weatherState.flashTimer <= 0) {
+          weatherState.flashTimer = 3.2 + Math.random() * 5.4;
+          weatherState.flash = 1;
+          const heading = playerPos && Number.isFinite(playerPos.heading) ? playerPos.heading : 0;
+          weatherFx.strike(playerPos, heading);
+          if (weatherState.onThunder) {
+            try { weatherState.onThunder(0.55 + wc.storm * 0.35 + Math.random() * 0.2, 0.45 + Math.random() * 0.95); } catch (err) { /* audio optional */ }
+          }
+        }
+      }
+    }
+    if (weatherState.flash > 0) {
+      weatherState.flash = dt > 0 ? Math.max(0, weatherState.flash - dt * 3.9) : weatherState.flash;
+      wChanged = true;
+    }
+    if (wChanged) applyTime(hourState);
+
+    // The windmill turns faster in a gale and barely stirs in mist.
+    windAngle += dt * windmill.speed * (0.5 + wc.wind * 0.6);
+    if (windmill.rotor) windmill.rotor.rotation.z = -windAngle;
     // clouds
+    const cloudWind = 0.55 + wc.wind * 0.72;
     for (const c of cloudSystem.clouds) {
-      c.mesh.position.x += c.speed * dt;
+      c.mesh.position.x += c.speed * cloudWind * dt;
       if (c.mesh.position.x > 150) c.mesh.position.x = -150;
     }
+    weatherFx.update(dt, time, wc, playerPos, insideInterior, weatherState.flash);
     // plots
     for (const p of plots) {
       if (p.state !== 'wild') {
@@ -2067,6 +2420,8 @@ export function createWorld(scene, renderer, quality) {
     heightAt: groundHeight, nearestPath, surfaceAt, resolve: resolveCircle, isFreeScatter,
     applyTime, update, refreshPlot, findFocus, setHoveredPlot, burst, selector,
     setInterior, setRadio, interior, setDoorOpen, updateDoor,
+    setWeather, setThunderHandler(fn) { weatherState.onThunder = typeof fn === 'function' ? fn : null; },
+    get weather() { return weatherState.cur; }, get weatherId() { return weatherState.id; },
     get inside() { return insideInterior; },
     get doorOpen() { return doorTarget > 0; },
     windmill, cottage, get nightFactor() { return nightFactor; }, get hourState() { return hourState; },

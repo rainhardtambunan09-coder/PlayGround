@@ -36,8 +36,13 @@ export class AudioEngine {
     this.beat = 0;
     this.windGain = null;
     this.pondGain = null;
+    this.rainGain = null;
+    this.rainWashGain = null;
     this.pondSearch = 0;
-    this.ambientState = { hour: 9, pondDist: 30 };
+    this.ambientState = {
+      hour: 9, pondDist: 30,
+      weather: { rain: 0, wind: 0.8, cloud: 0.34, cover: 0, mist: 0, storm: 0 },
+    };
     this.birdTimer = 3;
     this.cricketTimer = 1;
     this.frogTimer = 4;
@@ -568,6 +573,58 @@ export class AudioEngine {
     lfo3Gain.connect(this.pondGain.gain);
     lfo3.start();
     pond.start();
+
+    // Rain — a bright hiss for falling drops and a soft brown wash for the
+    // distant roar on the roof and fields. Both stay silent in fair weather.
+    const rain = ctx.createBufferSource();
+    rain.buffer = this.noiseBuffer;
+    rain.loop = true;
+    const rainHP = ctx.createBiquadFilter();
+    rainHP.type = 'highpass';
+    rainHP.frequency.value = 950;
+    rainHP.Q.value = 0.4;
+    const rainLP = ctx.createBiquadFilter();
+    rainLP.type = 'lowpass';
+    rainLP.frequency.value = 5600;
+    this.rainGain = ctx.createGain();
+    this.rainGain.gain.value = 0.0;
+    rain.connect(rainHP);
+    rainHP.connect(rainLP);
+    rainLP.connect(this.rainGain);
+    this.rainGain.connect(this.ambientBus);
+    const lfo4 = ctx.createOscillator();
+    lfo4.frequency.value = 0.31;
+    const lfo4Gain = ctx.createGain();
+    lfo4Gain.gain.value = 0.03;
+    lfo4.connect(lfo4Gain);
+    lfo4Gain.connect(this.rainGain.gain);
+    lfo4.start();
+    rain.start();
+
+    const wash = ctx.createBufferSource();
+    wash.buffer = this.brownBuffer;
+    wash.loop = true;
+    const washLP = ctx.createBiquadFilter();
+    washLP.type = 'lowpass';
+    washLP.frequency.value = 460;
+    washLP.Q.value = 0.5;
+    this.rainWashGain = ctx.createGain();
+    this.rainWashGain.gain.value = 0.0;
+    wash.connect(washLP);
+    washLP.connect(this.rainWashGain);
+    this.rainWashGain.connect(this.ambientBus);
+    wash.start();
+  }
+
+  // Distant rolling thunder, optionally delayed after the lightning flash.
+  thunder(delay = 0, power = 1) {
+    if (!this.started || !this.enabled) return;
+    const p = clamp(power, 0.4, 1.5);
+    const when = clamp(delay, 0, 4);
+    const pan = rand(-0.35, 0.35);
+    this.noise({ dur: 2.3 + p * 0.9, gain: 0.34 * p, attack: 0.09, type: 'lowpass', freq: 230, freqEnd: 52, q: 0.8, pan, when, buffer: this.brownBuffer });
+    this.noise({ dur: 0.5, gain: 0.14 * p, attack: 0.015, type: 'bandpass', freq: 560, freqEnd: 130, q: 0.7, pan: -pan, when: when + 0.02 });
+    this.tone({ type: 'sine', f0: 64, f1: 29, dur: 1.25, gain: 0.18 * p, attack: 0.06, pan, when: when + 0.05 });
   }
 
   chirpBurst() {
@@ -659,33 +716,46 @@ export class AudioEngine {
     if (!this.started) return;
     if (state.hour !== undefined) this.ambientState.hour = state.hour;
     if (state.pondDist !== undefined) this.ambientState.pondDist = state.pondDist;
-    const { hour, pondDist } = this.ambientState;
+    if (state.weather) this.ambientState.weather = state.weather;
+    const { hour, pondDist, weather } = this.ambientState;
     const isNight = hour >= 20.5 || hour < 5.2;
     const isDusk = hour >= 18.5 && hour < 20.5;
+    const rain = clamp(weather.rain || 0, 0, 1);
+    const wind = clamp(weather.wind == null ? 0.8 : weather.wind, 0.2, 2.3);
+    const cover = clamp(weather.cover || 0, 0, 1);
+    const wet = clamp(rain * 0.9 + (weather.mist || 0) * 0.25 + cover * 0.12, 0, 1);
+    const now = this.ctx.currentTime;
 
     // Pond volume: only noticeable when you wander close.
     if (this.pondGain) {
       const closeness = clamp(1 - (pondDist - 5) / 15, 0, 1);
-      this.pondGain.gain.setTargetAtTime(closeness * 0.17, this.ctx.currentTime, 0.4);
+      this.pondGain.gain.setTargetAtTime(closeness * 0.17 * (1 - rain * 0.3), now, 0.4);
     }
     if (this.windGain) {
-      this.windGain.gain.setTargetAtTime(isNight ? 0.075 : 0.105, this.ctx.currentTime, 0.8);
+      const gust = 0.072 + wind * 0.075;
+      this.windGain.gain.setTargetAtTime((isNight ? 0.75 : 1) * gust, now, 0.8);
+    }
+    if (this.rainGain) {
+      this.rainGain.gain.setTargetAtTime(rain * 0.21 + (weather.mist || 0) * 0.015, now, 0.5);
+    }
+    if (this.rainWashGain) {
+      this.rainWashGain.gain.setTargetAtTime(rain * 0.16 + cover * 0.02, now, 0.7);
     }
 
-    // Daytime birdsong
-    if (!isNight && !isDusk) {
+    // Daytime birdsong — quieter when clouds gather and nearly silent in rain.
+    if (!isNight && !isDusk && rain < 0.2) {
       this.birdTimer -= dt;
       if (this.birdTimer <= 0) {
-        this.birdTimer = rand(2.4, 6.5);
+        this.birdTimer = rand(2.4, 6.5) * (1 + cover * 1.6 + wet * 1.5);
         this.chirpBurst();
-        if (Math.random() < 0.28) setTimeout(() => this.chirpBurst(), rand(350, 800));
+        if (Math.random() < 0.28 * (1 - wet)) setTimeout(() => this.chirpBurst(), rand(350, 800));
       }
     } else {
       this.birdTimer = Math.max(this.birdTimer, 1.5);
     }
 
     // Night crickets and the occasional frog by the pond
-    if (isNight || isDusk) {
+    if ((isNight || isDusk) && rain < 0.55) {
       this.cricketTimer -= dt;
       if (this.cricketTimer <= 0) {
         this.cricketTimer = rand(0.55, 1.5);

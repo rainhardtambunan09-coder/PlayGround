@@ -108,3 +108,39 @@ export const FISH = [
 ];
 
 export const TOOLS = ['hoe', 'water', 'wheat', 'carrot', 'pumpkin', 'fishing', 'lantern', 'hand'];
+
+// Weather presets. `rain`, `cloud`, `cover`, `mist`, `storm` and `wind` are
+// blended by the world renderer; the labels and icons drive the HUD, toasts
+// and ambience layers so every system tells the same weather story.
+export const WEATHERS = {
+  sunny: {
+    label: 'Sunny', icon: 'sun', arrive: 'Clear skies open over ReFarm', tone: 'gold',
+    desc: 'Clear skies and warm, bright light.',
+    rain: 0, wind: 0.8, cloud: 0.34, cover: 0, mist: 0, storm: 0,
+  },
+  partly: {
+    label: 'Partly Cloudy', icon: 'cloud-sun', arrive: 'Soft clouds drift across the sky', tone: 'cool',
+    desc: 'Fluffy clouds ride a light breeze.',
+    rain: 0, wind: 1.15, cloud: 0.86, cover: 0.22, mist: 0, storm: 0,
+  },
+  cloudy: {
+    label: 'Overcast', icon: 'cloud', arrive: 'A soft grey quilt covers the sky', tone: 'cool',
+    desc: 'A mild grey day with soft, even shadows.',
+    rain: 0, wind: 1.0, cloud: 1.0, cover: 0.58, mist: 0.06, storm: 0,
+  },
+  mist: {
+    label: 'Misty', icon: 'mist', arrive: 'A cool mist settles over the farm', tone: 'cool',
+    desc: 'Cool fog curls around the fences and Willow Pond.',
+    rain: 0, wind: 0.42, cloud: 0.66, cover: 0.4, mist: 1.0, storm: 0,
+  },
+  rain: {
+    label: 'Gentle Rain', icon: 'rain', arrive: 'Gentle rain begins to fall', tone: 'cool',
+    desc: 'Soft showers feed the fields and dimple the pond.',
+    rain: 0.62, wind: 1.25, cloud: 1.0, cover: 0.8, mist: 0.16, storm: 0,
+  },
+  storm: {
+    label: 'Thunderstorm', icon: 'storm', arrive: 'Thunder rolls in with the storm', tone: 'cool',
+    desc: 'Heavy rain, gusty wind and flashes of lightning.',
+    rain: 1.0, wind: 2.1, cloud: 1.0, cover: 0.93, mist: 0.2, storm: 1,
+  },
+};

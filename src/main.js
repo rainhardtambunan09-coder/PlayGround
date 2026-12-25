@@ -8,7 +8,7 @@ import './style.css';
 import * as THREE from 'three';
 import { createWorld } from './world.js';
 import { AudioEngine } from './audio.js';
-import { LAYOUT, CROPS, TOOLS, GOODS, ANIMALS, FISH } from './layout.js';
+import { LAYOUT, CROPS, TOOLS, GOODS, ANIMALS, FISH, WEATHERS } from './layout.js';
 import { createFishingRig } from './fishing.js';
 
 // ------------------------------------------------------------
@@ -36,6 +36,43 @@ const SAVE_KEY = 'refarm.save.v1';
 const TIME_SCALE = 1 / 20; // 1 real second = 3 in-game minutes (1 hour = 20s)
 const ACTION_TIME = 0.46;
 const SEASONS = ['Spring', 'Late Spring', 'Early Summer', 'High Summer', 'Late Summer', 'Harvest Time'];
+
+// Weather schedule — each in-game day has four 6-hour weather bands and
+// each season leans toward its own weather. Everything is deterministic
+// from (day, band, season), so reloads always match the sky overhead.
+const WEATHER_POOLS = [
+  [['sunny', 30], ['partly', 24], ['cloudy', 12], ['rain', 22], ['mist', 8], ['storm', 4]],
+  [['sunny', 34], ['partly', 24], ['cloudy', 10], ['rain', 18], ['mist', 8], ['storm', 6]],
+  [['sunny', 40], ['partly', 24], ['cloudy', 8], ['rain', 12], ['storm', 12], ['mist', 4]],
+  [['sunny', 46], ['partly', 22], ['cloudy', 6], ['rain', 10], ['storm', 14], ['mist', 2]],
+  [['sunny', 34], ['partly', 24], ['cloudy', 12], ['rain', 16], ['storm', 8], ['mist', 6]],
+  [['sunny', 22], ['partly', 22], ['cloudy', 16], ['rain', 20], ['mist', 14], ['storm', 6]],
+];
+function weatherHash(day, band, seasonIdx) {
+  let s = (Math.imul(day + 17, 2654435761) ^ Math.imul(band + 3, 2246822519) ^ Math.imul(seasonIdx + 1, 3266489917)) >>> 0;
+  s ^= s >>> 15; s = Math.imul(s, 2246822519) >>> 0;
+  s ^= s >>> 13; s = Math.imul(s, 3266489917) >>> 0;
+  s ^= s >>> 16;
+  return (s >>> 0) / 4294967296;
+}
+function weatherIdForTime(day, time) {
+  const d = Math.max(1, Math.floor(day || 1));
+  const h = ((Number(time) % 24) + 24) % 24;
+  const band = Math.floor(((((h - 5) % 24) + 24) % 24) / 6); // 5–11, 11–17, 17–23, 23–5
+  if (d === 1 && band === 0) return 'sunny';
+  const seasonIdx = Math.floor((d - 1) / 4) % WEATHER_POOLS.length;
+  const pool = WEATHER_POOLS[seasonIdx];
+  let r = weatherHash(d, band, seasonIdx);
+  // Nights tend to stay calmer than afternoons.
+  if (band === 3) r = r * 0.82 + 0.08;
+  const total = pool.reduce((a, p) => a + p[1], 0);
+  let acc = 0;
+  for (const [id, w] of pool) {
+    acc += w / total;
+    if (r <= acc) return WEATHERS[id] ? id : 'sunny';
+  }
+  return 'sunny';
+}
 
 const TOOL_ICON = { hoe: 'hoe', water: 'water', wheat: 'wheat', carrot: 'carrot', pumpkin: 'pumpkin', fishing: 'rod', lantern: 'lantern', hand: 'hand' };
 const FISH_BY_ID = Object.fromEntries(FISH.map((f) => [f.id, f]));
@@ -189,6 +226,7 @@ function freshState() {
     water: 8,
     upgrades: { can: 0, boots: 0, basket: 0, satchel: 0, cozy: 0, lure: 0 },
     tool: 'hoe',
+    weather: weatherIdForTime(1, 8.25),
     animals: createAnimalStates(),
     daily: { till: 0, sow: 0, water: 0, harvest: 0 },
     quests: makeQuests(1),
@@ -262,6 +300,7 @@ const elTimeLabel = $('#time-label');
 const elDayProgress = $('#day-progress-fill');
 const elDayChip = $('#day-chip');
 const elWeatherIcon = $('#weather-icon');
+const elWeatherLabel = $('#weather-label');
 const elCoins = $('#coins-label');
 const elShopCoins = $('#shop-coins');
 const elLevelBadge = $('#level-badge');
@@ -852,6 +891,7 @@ function hydrateState(d) {
   const seedNum = st.seeds, invNum = st.inventory, upgNum = st.upgrades, statNum = st.stats, dailyNum = st.daily;
   st.day = Math.floor(num(d.day, 1, 1, 9999));
   st.time = num(d.time, 8.25, 5.5, 23.99);
+  st.weather = weatherIdForTime(st.day, st.time);
   st.coins = Math.floor(num(d.coins, 60, 0, 9999999));
   st.level = Math.floor(num(d.level, 1, 1, 999));
   st.xp = Math.max(0, Math.floor(num(d.xp, 0, 0, 999999)));
@@ -1168,19 +1208,47 @@ function updateClockUI(force = false) {
     clockCache.pct = pct;
     elDayProgress.style.width = `${pct}%`;
   }
-  let icon = 'sun', cls = '';
-  if (h >= 20 || h < 5.2) { icon = 'moon'; cls = ' night'; }
-  else if (h >= 18) { icon = 'moon'; cls = ' dusk'; }
-  const wkey = icon + cls;
+  const wdef = WEATHERS[state.weather] || WEATHERS.sunny;
+  let icon = wdef.icon, cls = '';
+  if (h >= 20 || h < 5.2) {
+    cls = ' night';
+    if (icon === 'sun') icon = 'moon';
+    else if (icon === 'cloud-sun') icon = 'cloud-moon';
+  } else if (h >= 18) {
+    cls = ' dusk';
+    if (icon === 'sun') icon = 'sun';
+    else if (icon === 'cloud-sun') icon = 'cloud-moon';
+  }
+  const wkey = `${icon}|${cls}|${state.weather}|${wdef.label}`;
   if (force || wkey !== clockCache.weather) {
     clockCache.weather = wkey;
-    elWeatherIcon.className = 'weather-icon' + cls;
+    elWeatherIcon.className = `weather-icon w-${state.weather}${cls}`;
     elWeatherIcon.innerHTML = svgUse(icon);
+    const nightLabel = cls === ' night' && state.weather === 'sunny' ? 'Clear Night' : wdef.label;
+    if (elWeatherLabel) setText(elWeatherLabel, nightLabel);
     if (elDayChip) {
       elDayChip.classList.toggle('is-night', cls === ' night');
       elDayChip.classList.toggle('is-dusk', cls === ' dusk');
+      elDayChip.dataset.weather = state.weather;
     }
   }
+}
+
+// Mirror the current weather schedule into the world and announce changes.
+function syncWeather(instant = false, announce = false) {
+  const id = weatherIdForTime(state.day, state.time);
+  const changed = id !== state.weather;
+  state.weather = id;
+  world.setWeather(id, instant);
+  if (changed || instant) {
+    clockCache.weather = '';
+    updateClockUI(true);
+  }
+  if (announce && changed) {
+    const def = WEATHERS[id] || WEATHERS.sunny;
+    toast(def.arrive, { sub: def.desc, icon: def.icon, tone: def.tone });
+  }
+  return changed;
 }
 
 function renderQuests() {
@@ -1563,7 +1631,7 @@ function serializeState() {
   return {
     v: 1,
     state: {
-      day: state.day, time: state.time, coins: state.coins, xp: state.xp, level: state.level,
+      day: state.day, time: state.time, weather: state.weather, coins: state.coins, xp: state.xp, level: state.level,
       seeds: { ...state.seeds },
       inventory: { ...state.inventory },
       fish: { ...state.fish },
@@ -2389,6 +2457,8 @@ function resetFarm() {
   syncAnimalReady();
   world.setInterior(false);
   world.setRadio(true);
+  state.weather = weatherIdForTime(state.day, state.time);
+  world.setWeather(state.weather, true);
   fishingCancel(false, true);
   fishingRig.reset();
   player.x = LAYOUT.START.x; player.z = LAYOUT.START.z;
@@ -2447,7 +2517,8 @@ function restUntilMorning() {
     elSleepOverlay.setAttribute('aria-hidden', 'true');
     sleeping = false;
     if (mode === 'playing') {
-      toast(`Day ${state.day} · ${seasonName()}`, { sub: 'A fresh morning. The farm is waking up.', icon: 'sun', tone: 'gold' });
+      const wdef = WEATHERS[state.weather] || WEATHERS.sunny;
+      toast(`Day ${state.day} · ${seasonName()}`, { sub: `A fresh morning · ${wdef.label}. ${wdef.desc}`, icon: wdef.icon, tone: wdef.tone });
       updateFocusUI();
     }
   }, 2350));
@@ -2456,6 +2527,8 @@ function restUntilMorning() {
 function advanceDay() {
   state.day += 1;
   state.time = 6.5;
+  state.weather = weatherIdForTime(state.day, state.time);
+  world.setWeather(state.weather, true);
   state.water = maxWater();
   for (const p of world.plots) {
     if (p.crop && p.progress < 1) {
@@ -2559,6 +2632,7 @@ function advanceTime(dt) {
     return;
   }
   updateClockUI();
+  syncWeather(false, true);
 }
 
 function onCropReady(p, silent = false) {
@@ -2886,6 +2960,8 @@ function startGame() {
   hasEnteredCottage = !!state.enteredCottage;
   world.setInterior(!!state.inside);
   world.setRadio(state.radio !== false);
+  state.weather = weatherIdForTime(state.day, state.time);
+  world.setWeather(state.weather, true);
   fishing.phase = 'idle'; fishing.t = 0; fishing.fish = null;
   fishingRig.reset();
   const I = LAYOUT.INTERIOR;
@@ -2925,10 +3001,11 @@ function startGame() {
   updateFocusUI();
   const welcomeBack = hasSave;
   saveNow();
+  const wdef = WEATHERS[state.weather] || WEATHERS.sunny;
   toast(welcomeBack ? 'Welcome back to ReFarm' : 'Welcome to ReFarm', {
     sub: welcomeBack
       ? (state.inside ? `Day ${state.day} · home at Rosewood Cottage` : `Day ${state.day} · ${state.coins} coins in your pocket`)
-      : 'Start by tilling a wild bed with your hoe.',
+      : `Start by tilling a wild bed with your hoe. Today looks ${wdef.label.toLowerCase()}.`,
     icon: 'leaf', tone: 'gold',
   });
 }
@@ -3420,6 +3497,7 @@ function frame(now) {
   audio.update(paused ? 0 : dt, {
     hour: ((state.time % 24) + 24) % 24,
     pondDist: Math.hypot(player.x - LAYOUT.POND.x, player.z - LAYOUT.POND.z),
+    weather: world.weather,
   });
   renderer.render(scene, camera);
 }
@@ -3434,6 +3512,8 @@ viewMode = state.settings.view === 'third' ? 'third' : 'body';
 hasEnteredCottage = !!state.enteredCottage;
 world.setInterior(false);
 world.setRadio(state.radio !== false);
+world.setWeather(state.weather, true);
+world.setThunderHandler((power, delay) => audio.thunder(delay, power));
 
 player.x = state.player.x;
 player.z = state.player.z;
